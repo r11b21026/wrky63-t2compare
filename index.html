@@ -905,7 +905,7 @@
             const ang = calculateAngle(item.nz, item.hz[h], item.o6);
             if (ang > maxAngle) maxAngle = ang;
           }
-          angleValid = (maxAngle >= 120.0);
+          angleValid = (maxAngle >= 135.0);
         } else if (item.ce) {
           angleValid = (calculateAngle(item.ce, item.nz, item.o6) >= 90.0);
         }
@@ -1321,7 +1321,7 @@
               const ang = calculateAngle(nzAtom, h, targetO6);
               if (ang > maxAngle) maxAngle = ang;
             });
-            angleValid = (maxAngle >= 120.0);
+            angleValid = (maxAngle >= 135.0);
           } else if (ceAtom) {
             angleValid = (calculateAngle(ceAtom, nzAtom, targetO6) >= 90.0);
           }
@@ -1350,7 +1350,7 @@
             dom.statusIndicatorDot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
             dom.hudDistVal.className = 'text-xs sm:text-sm font-mono font-bold text-rose-700';
             dom.hudDistBar.className = 'h-full bg-rose-500 transition-all duration-150';
-            dom.hudStateBadge.textContent = (dist > DIST_CUTOFF) ? '鍵長斷開' : '角度不符';
+            dom.hudStateBadge.textContent = (dist > DIST_CUTOFF) ? '鍵長>3.5Å' : '角度<135°';
           }
         }
 
@@ -1436,7 +1436,7 @@
               const ang = calculateAngle(nzB, h, targetO6B);
               if (ang > maxAngle) maxAngle = ang;
             });
-            angleValidB = (maxAngle >= 120.0);
+            angleValidB = (maxAngle >= 135.0);
           } else if (ceB) {
             angleValidB = (calculateAngle(ceB, nzB, targetO6B) >= 90.0);
           }
