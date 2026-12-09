@@ -348,7 +348,6 @@
     const STANDARD_TARGET_DG = 82;
     const STANDARD_TARGET_B81 = 81;
 
-    // 50–100 ns 窗口參數（支援三重複 750 幀 = 250×3 或 1500 幀 = 500×3）
     const WINDOW_START_NS = 50.0;
     const WINDOW_SPAN_NS = 50.0;
 
@@ -772,112 +771,208 @@
       appState.dnaRungStubsB = info.rungs;
     }
 
-    // 相容 NGL FramesTrajectory (asTrajectory: true) 與 Structure.frames 的全軌跡座標提取器
-    async function extractNzCloudFromTrajectory(comp, trajectory, kResno, dgResno) {
-      if (!comp || !trajectory || !kResno || !dgResno) return null;
-      const st = comp.structure;
-      const totalCount = trajectory.frameCount || (trajectory.frames ? trajectory.frames.length : 0);
-      if (totalCount <= 1) return null;
+    // 讀取並解壓 PDB 文字，同時於 DNA 雙股交界處自動補入 TER 防止骨架誤連成 U 型髮夾
+    async function loadAndPreprocessPdb(source) {
+      let arrayBuf = null;
+      let isGz = false;
 
-      let nzIdx = -1, ceIdx = -1, hzIndices = [], o6Idx = -1;
-      st.eachResidue(r => {
-        const rn = (r.resname || '').trim().toUpperCase();
-        if (r.resno === kResno && (r.isProtein() || rn === 'LYS')) {
-          r.eachAtom(a => {
-            const an = a.atomname.trim();
-            if (an === 'NZ') nzIdx = a.index;
-            else if (an === 'CE') ceIdx = a.index;
-            else if (an.startsWith('HZ')) hzIndices.push(a.index);
-          });
+      if (source instanceof File) {
+        isGz = source.name.toLowerCase().endsWith('.gz');
+        arrayBuf = await source.arrayBuffer();
+      } else if (typeof source === 'string') {
+        isGz = source.toLowerCase().endsWith('.gz');
+        const res = await fetch(source);
+        if (!res.ok) throw new Error('無法讀取 PDB 檔案');
+        arrayBuf = await res.arrayBuffer();
+      } else {
+        throw new Error('不支援的檔案來源');
+      }
+
+      let rawText = '';
+      if (isGz) {
+        if (typeof DecompressionStream !== 'undefined') {
+          const ds = new DecompressionStream('gzip');
+          const decompressedStream = new Blob([arrayBuf]).stream().pipeThrough(ds);
+          rawText = await new Response(decompressedStream).text();
+        } else {
+          throw new Error('瀏覽器不支援 DecompressionStream');
         }
-        if (r.resno === dgResno) {
-          r.eachAtom(a => {
-            if (a.atomname.trim() === 'O6') o6Idx = a.index;
-          });
+      } else {
+        rawText = new TextDecoder('utf-8').decode(arrayBuf);
+      }
+
+      const lines = rawText.split(/\r?\n/);
+      const outLines = [];
+      let prevResName = null;
+      let prevResSeq = null;
+      let prevChain = null;
+      let prevC3 = null;
+      let lastWasTer = false;
+
+      const isDnaRes = (rn) => /^(D[ATCG][35]?|[ATCG][35]?)$/.test(rn);
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (line.startsWith('MODEL')) {
+          prevResName = null; prevResSeq = null; prevChain = null; prevC3 = null; lastWasTer = false;
+          outLines.push(line);
+          continue;
         }
-      });
-
-      if (nzIdx === -1 || o6Idx === -1) return null;
-
-      const step = Math.max(1, Math.floor(totalCount / 1500));
-      const frameIndices = [];
-      for (let f = 0; f < totalCount; f += step) frameIndices.push(f);
-
-      const getFrameCoords = (fIdx) => {
-        if (trajectory.frames && trajectory.frames[fIdx]) {
-          return Promise.resolve(trajectory.frames[fIdx]);
+        if (line.startsWith('TER') || line.startsWith('ENDMDL') || line.startsWith('END')) {
+          prevResName = null; prevResSeq = null; prevChain = null; prevC3 = null; lastWasTer = true;
+          outLines.push(line);
+          continue;
         }
-        if (typeof trajectory.getFrame === 'function') {
-          return new Promise((resolve) => {
-            trajectory.getFrame(fIdx, (coords) => resolve(coords));
-          });
-        }
-        return Promise.resolve(null);
-      };
+        if (line.startsWith('ATOM  ') || line.startsWith('HETATM')) {
+          const atomName = line.slice(12, 16).trim();
+          const resName = line.slice(17, 20).trim().toUpperCase();
+          const chain = line[21];
+          const resSeq = parseInt(line.slice(22, 26).trim(), 10);
+          const x = parseFloat(line.slice(30, 38));
+          const y = parseFloat(line.slice(38, 46));
+          const z = parseFloat(line.slice(46, 54));
 
-      const points = [];
-      let lockedCount = 0;
-      let sumX = 0, sumY = 0, sumZ = 0;
-      let sampledTotal = 0;
+          if (!lastWasTer && prevResSeq !== null && resSeq !== prevResSeq && isDnaRes(resName)) {
+            let needTer = false;
+            // 情況 1：前一個殘基是 3' 端，或當前殘基是 5' 端，或鏈代號改變，或殘基編號非連續遞增
+            if (!isDnaRes(prevResName)) {
+              needTer = true;
+            } else if (prevResName.endsWith('3') || resName.endsWith('5') || chain !== prevChain || resSeq !== prevResSeq + 1) {
+              needTer = true;
+            } else if (atomName === 'P' && prevC3 && !Number.isNaN(x)) {
+              // 情況 2：即使編號連續，若雙股交界 O3'/C3' 到下一股 P 距離超過 3.2 Å，也必為另一股起點
+              const d = Math.hypot(x - prevC3.x, y - prevC3.y, z - prevC3.z);
+              if (d > 3.2) needTer = true;
+            }
 
-      for (let i = 0; i < frameIndices.length; i++) {
-        const coords = await getFrameCoords(frameIndices[i]);
-        if (!coords) continue;
-
-        const nx = coords[nzIdx * 3], ny = coords[nzIdx * 3 + 1], nz = coords[nzIdx * 3 + 2];
-        const ox = coords[o6Idx * 3], oy = coords[o6Idx * 3 + 1], oz = coords[o6Idx * 3 + 2];
-        const dist = Math.hypot(nx - ox, ny - oy, nz - oz);
-
-        let angleValid = true;
-        if (hzIndices.length > 0) {
-          let maxAngle = 0;
-          for (let h = 0; h < hzIndices.length; h++) {
-            const hi = hzIndices[h];
-            const ang = calculateAngle(
-              { x: nx, y: ny, z: nz },
-              { x: coords[hi * 3], y: coords[hi * 3 + 1], z: coords[hi * 3 + 2] },
-              { x: ox, y: oy, z: oz }
-            );
-            if (ang > maxAngle) maxAngle = ang;
+            if (needTer) {
+              outLines.push('TER');
+              prevC3 = null;
+            }
           }
-          angleValid = (maxAngle >= 120.0);
-        } else if (ceIdx !== -1) {
-          angleValid = (calculateAngle(
-            { x: coords[ceIdx * 3], y: coords[ceIdx * 3 + 1], z: coords[ceIdx * 3 + 2] },
-            { x: nx, y: ny, z: nz },
-            { x: ox, y: oy, z: oz }
-          ) >= 90.0);
+
+          if (isDnaRes(resName) && (atomName === "O3'" || atomName === "C3'") && !Number.isNaN(x)) {
+            if (atomName === "O3'" || !prevC3) prevC3 = { x, y, z };
+          }
+
+          prevResName = resName;
+          prevResSeq = resSeq;
+          prevChain = chain;
+          lastWasTer = false;
+        }
+        outLines.push(line);
+      }
+
+      return outLines.join('\n');
+    }
+
+    // 從已解壓 PDB 文字高速萃取全軌跡 K114(NZ) 空間點雲
+    function extractNzCloudFromPdbText(pdbText, kResno, dgResno) {
+      if (!pdbText || !kResno || !dgResno) return null;
+
+      try {
+        const lines = pdbText.split(/\r?\n/);
+        const rawFrames = [];
+        let curNz = null, curCe = null, curHz = [], curO6 = null;
+        let hasModelTag = false;
+
+        const commitFrame = () => {
+          if (curNz && curO6) {
+            rawFrames.push({ nz: curNz, ce: curCe, hz: curHz, o6: curO6 });
+          }
+          curNz = null; curCe = null; curHz = []; curO6 = null;
+        };
+
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          if (line.startsWith('MODEL')) {
+            hasModelTag = true;
+            commitFrame();
+            continue;
+          }
+          if (line.startsWith('ENDMDL')) {
+            commitFrame();
+            continue;
+          }
+          if (line.startsWith('ATOM  ') || line.startsWith('HETATM')) {
+            const resSeq = parseInt(line.slice(22, 26).trim(), 10);
+            if (resSeq !== kResno && resSeq !== dgResno) continue;
+
+            const atomName = line.slice(12, 16).trim();
+            const x = parseFloat(line.slice(30, 38));
+            const y = parseFloat(line.slice(38, 46));
+            const z = parseFloat(line.slice(46, 54));
+            if (Number.isNaN(x)) continue;
+
+            if (resSeq === kResno) {
+              if (atomName === 'NZ') curNz = { x, y, z };
+              else if (atomName === 'CE') curCe = { x, y, z };
+              else if (atomName.startsWith('HZ')) curHz.push({ x, y, z });
+            } else if (resSeq === dgResno && atomName === 'O6') {
+              curO6 = { x, y, z };
+            }
+          }
+        }
+        if (!hasModelTag || curNz) commitFrame();
+
+        const totalFrames = rawFrames.length;
+        if (totalFrames <= 1) return null;
+
+        const step = Math.max(1, Math.floor(totalFrames / 1500));
+        const points = [];
+        let lockedCount = 0;
+        let sumX = 0, sumY = 0, sumZ = 0;
+        let sampledTotal = 0;
+
+        for (let f = 0; f < totalFrames; f += step) {
+          const item = rawFrames[f];
+          const dist = Math.hypot(item.nz.x - item.o6.x, item.nz.y - item.o6.y, item.nz.z - item.o6.z);
+
+          let angleValid = true;
+          if (item.hz.length > 0) {
+            let maxAngle = 0;
+            for (let h = 0; h < item.hz.length; h++) {
+              const ang = calculateAngle(item.nz, item.hz[h], item.o6);
+              if (ang > maxAngle) maxAngle = ang;
+            }
+            angleValid = (maxAngle >= 120.0);
+          } else if (item.ce) {
+            angleValid = (calculateAngle(item.ce, item.nz, item.o6) >= 90.0);
+          }
+
+          const isBonded = (dist <= 3.5) && angleValid;
+          if (isBonded) lockedCount++;
+          sampledTotal++;
+
+          sumX += item.nz.x; sumY += item.nz.y; sumZ += item.nz.z;
+          points.push({ x: item.nz.x, y: item.nz.y, z: item.nz.z, isBonded });
         }
 
-        const isBonded = (dist <= 3.5) && angleValid;
-        if (isBonded) lockedCount++;
-        sampledTotal++;
+        if (sampledTotal === 0) return null;
 
-        sumX += nx; sumY += ny; sumZ += nz;
-        points.push({ x: nx, y: ny, z: nz, isBonded });
+        const meanX = sumX / sampledTotal;
+        const meanY = sumY / sampledTotal;
+        const meanZ = sumZ / sampledTotal;
+        let sqSum = 0;
+        for (let i = 0; i < points.length; i++) {
+          const p = points[i];
+          sqSum += (p.x - meanX) ** 2 + (p.y - meanY) ** 2 + (p.z - meanZ) ** 2;
+        }
+        const rmsf = Math.sqrt(sqSum / sampledTotal);
+        const occupancyPct = (lockedCount / sampledTotal) * 100;
+
+        return {
+          points,
+          totalFrames,
+          sampledTotal,
+          occupancyPct,
+          rmsf,
+          centroid: [meanX, meanY, meanZ]
+        };
+      } catch (err) {
+        console.error('點雲解析錯誤:', err);
+        return null;
       }
-
-      if (sampledTotal === 0) return null;
-
-      const meanX = sumX / sampledTotal;
-      const meanY = sumY / sampledTotal;
-      const meanZ = sumZ / sampledTotal;
-      let sqSum = 0;
-      for (let i = 0; i < points.length; i++) {
-        const p = points[i];
-        sqSum += (p.x - meanX) ** 2 + (p.y - meanY) ** 2 + (p.z - meanZ) ** 2;
-      }
-      const rmsf = Math.sqrt(sqSum / sampledTotal);
-      const occupancyPct = (lockedCount / sampledTotal) * 100;
-
-      return {
-        points,
-        totalFrames: totalCount,
-        sampledTotal,
-        occupancyPct,
-        rmsf,
-        centroid: [meanX, meanY, meanZ]
-      };
     }
 
     function renderNzCloudA() {
@@ -1212,7 +1307,6 @@
               dom.hudState81Badge.className = 'text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-sky-50 border border-sky-300 text-sky-800';
             } else if (d81 <= 4.5) {
               dom.statusDot81.className = 'w-2 h-2 rounded-full bg-indigo-500 shrink-0';
-              // 修正：設定 className 而非覆寫 textContent
               dom.hudDist81Val.className = 'text-xs sm:text-sm font-mono font-bold text-indigo-700';
               dom.hudDist81Bar.className = 'h-full bg-indigo-500 transition-all duration-150';
               dom.hudState81Badge.textContent = '中距靠攏';
@@ -2061,10 +2155,15 @@
         appState.nzCloudShapeCompA = null;
         appState.nzCloudDataA = null;
 
-        const loadParams = { defaultRepresentation: false, asTrajectory: true };
-        if (source instanceof File) loadParams.ext = source.name.endsWith('.gz') ? 'pdb.gz' : 'pdb';
+        // 預處理 PDB（於雙股 DNA 交界補上 TER，避免骨架連成 U 型）
+        const cleanPdbText = await loadAndPreprocessPdb(source);
+        const pdbBlob = new Blob([cleanPdbText], { type: 'text/plain' });
 
-        const comp = await appState.stageA.loadFile(source, loadParams);
+        const comp = await appState.stageA.loadFile(pdbBlob, {
+          ext: 'pdb',
+          defaultRepresentation: false,
+          asTrajectory: true
+        });
         appState.compA = comp;
         dom.badgeTitleA.textContent = labelName.replace(/\.pdb(\.gz)?$/i, '');
 
@@ -2072,6 +2171,10 @@
         applySecondaryStructure(comp);
         analyzeStructureForStageA(comp.structure);
         updateDynamicInteractionsAndHUD(comp.structure, appState.compB ? appState.compB.structure : null);
+
+        appState.nzCloudDataA = extractNzCloudFromPdbText(
+          cleanPdbText, appState.actualKResnoInPdbA, appState.actualDGResnoInPdbA
+        );
 
         const trajComp = comp.addTrajectory();
         const trajectory = trajComp.trajectory;
@@ -2100,29 +2203,27 @@
           if (appState.focusTarget !== 'overview') updateFocusLicoriceA();
         });
 
-        const handleCount = async (count) => {
-          if (count > 1) {
-            appState.totalFramesA = count;
-            dom.slider.max = count - 1;
-            dom.sliderTotal.textContent = String(count - 1);
-            updateTimeDisplay(0, count);
+        const handleCount = (count) => {
+          const effectiveCount = Math.max(count || 1, appState.nzCloudDataA ? appState.nzCloudDataA.totalFrames : 1);
+          if (effectiveCount > 1) {
+            appState.totalFramesA = effectiveCount;
+            dom.slider.max = effectiveCount - 1;
+            dom.sliderTotal.textContent = String(effectiveCount - 1);
+            updateTimeDisplay(0, effectiveCount);
             dom.bottomTimeline.classList.remove('hidden');
             dom.bottomTimeline.classList.add('flex');
-
-            appState.nzCloudDataA = await extractNzCloudFromTrajectory(
-              comp, trajectory, appState.actualKResnoInPdbA, appState.actualDGResnoInPdbA
-            );
             renderNzCloudA();
             setFrame(0);
           } else {
             appState.totalFramesA = 1;
             dom.bottomTimeline.classList.add('hidden');
             dom.bottomTimeline.classList.remove('flex');
+            renderNzCloudA();
           }
         };
 
         trajectory.signals.countChanged.add(handleCount);
-        await handleCount(trajectory.frameCount || 1);
+        handleCount(trajectory.frameCount || 1);
 
       } catch (err) {
         console.error('結構 A 載入失敗:', err);
@@ -2144,16 +2245,24 @@
         appState.nzCloudShapeCompB = null;
         appState.nzCloudDataB = null;
 
-        const loadParams = { defaultRepresentation: false, asTrajectory: true };
-        if (source instanceof File) loadParams.ext = source.name.endsWith('.gz') ? 'pdb.gz' : 'pdb';
+        const cleanPdbText = await loadAndPreprocessPdb(source);
+        const pdbBlob = new Blob([cleanPdbText], { type: 'text/plain' });
 
-        const comp = await appState.stageB.loadFile(source, loadParams);
+        const comp = await appState.stageB.loadFile(pdbBlob, {
+          ext: 'pdb',
+          defaultRepresentation: false,
+          asTrajectory: true
+        });
         appState.compB = comp;
         dom.badgeTitleB.textContent = labelName.replace(/\.pdb(\.gz)?$/i, '');
 
         normalizeAmberResidues(comp.structure);
         applySecondaryStructure(comp);
         analyzeStructureForStageB(comp.structure);
+
+        appState.nzCloudDataB = extractNzCloudFromPdbText(
+          cleanPdbText, appState.actualKResnoInPdbB, appState.actualDGResnoInPdbB
+        );
         
         updateDynamicInteractionsAndHUD(appState.compA ? appState.compA.structure : null, comp.structure);
         applyStageBRepresentations();
@@ -2173,22 +2282,20 @@
             updateDynamicInteractionsAndHUD(stA, comp.structure);
           });
 
-          const handleCountB = async (count) => {
-            appState.totalFramesB = count || 1;
-            const typeStr = (count > 1) ? `[${count}幀]` : `[單結構]`;
+          const handleCountB = (count) => {
+            const effectiveCountB = Math.max(count || 1, appState.nzCloudDataB ? appState.nzCloudDataB.totalFrames : 1);
+            appState.totalFramesB = effectiveCountB;
+            const typeStr = (effectiveCountB > 1) ? `[${effectiveCountB}幀]` : `[單結構]`;
             dom.badgeTitleB.textContent = `${labelName.replace(/\.pdb(\.gz)?$/i, '')} ${typeStr}`;
-            appState.nzCloudDataB = await extractNzCloudFromTrajectory(
-              comp, trajCompB.trajectory, appState.actualKResnoInPdbB, appState.actualDGResnoInPdbB
-            );
             renderNzCloudB();
             configureAndSyncPlayers();
-            if (appState.isPlaying && count > 1) {
+            if (appState.isPlaying && effectiveCountB > 1) {
               trajCompB.trajectory.player.play();
             }
           };
 
           trajCompB.trajectory.signals.countChanged.add(handleCountB);
-          await handleCountB(trajCompB.trajectory.frameCount || 1);
+          handleCountB(trajCompB.trajectory.frameCount || 1);
         } catch (e) {
           appState.totalFramesB = 1;
         }
