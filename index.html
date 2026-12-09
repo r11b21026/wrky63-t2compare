@@ -991,7 +991,6 @@
       dom.hudCloudOcc.textContent = `${data.occupancyPct.toFixed(1)} %`;
       dom.hudCloudRmsf.textContent = `${data.rmsf.toFixed(2)} Å`;
 
-      // 若正在播放或使用者關閉開關，則不顯示點雲
       if (appState.isPlaying || !appState.showNzCloud || data.points.length === 0) return;
 
       const shape = new NGL.Shape("nz_cloud_a");
@@ -1025,7 +1024,6 @@
 
       dom.hudBCloudStat.textContent = `${data.occupancyPct.toFixed(1)}% / ${data.rmsf.toFixed(2)}Å`;
 
-      // 若正在播放或使用者關閉開關，則不顯示點雲
       if (appState.isPlaying || !appState.showNzCloud || data.points.length === 0) return;
 
       const shape = new NGL.Shape("nz_cloud_b");
@@ -1921,7 +1919,7 @@
       ];
     }
 
-    // 參考 index-v2.html：優先以蛋白質標準編號 CA 原子（加上核酸骨架）執行 Kabsch 3D 疊合並同步相機
+    // 參考 index-v2.html：依標準 WRKY 蛋白質編號 CA 原子執行 Kabsch 疊合並同步相機
     function alignStructureBToA() {
       if (!appState.compA || !appState.compB) return;
       const sA = appState.compA.structure;
@@ -1929,50 +1927,32 @@
 
       const ptsA = [];
       const ptsB = [];
-      const mapA = new Map();
-      const mapB = new Map();
 
-      // 1. 先收集蛋白質 CA 原子（依標準 WRKY 殘基編號對齊）
+      const caMapA = new Map();
+      const caMapB = new Map();
+
       sA.eachResidue(r => {
         if (r.isProtein()) {
-          const stdNo = r.resno + appState.deltaOffsetA;
+          const stdNo = r.resno + (STANDARD_TARGET_K - appState.actualKResnoInPdbA);
           r.eachAtom(a => {
-            if (a.atomname.trim() === 'CA') mapA.set(`P_${stdNo}`, [a.x, a.y, a.z]);
+            if (a.atomname.trim() === 'CA') caMapA.set(stdNo, [a.x, a.y, a.z]);
           });
         }
       });
+
       sB.eachResidue(r => {
         if (r.isProtein()) {
-          const stdNo = r.resno + appState.deltaOffsetB;
+          const stdNo = r.resno + (STANDARD_TARGET_K - appState.actualKResnoInPdbB);
           r.eachAtom(a => {
-            if (a.atomname.trim() === 'CA') mapB.set(`P_${stdNo}`, [a.x, a.y, a.z]);
+            if (a.atomname.trim() === 'CA') caMapB.set(stdNo, [a.x, a.y, a.z]);
           });
         }
       });
 
-      // 2. 若蛋白質配對點不足 6 個，則改用 DNA C1' 原子疊合
-      if (mapA.size < 6 || mapB.size < 6) {
-        mapA.clear(); mapB.clear();
-        sA.eachResidue(r => {
-          if (!r.isProtein()) {
-            r.eachAtom(a => {
-              if (a.atomname.trim() === "C1'") mapA.set(`D_${r.resno}`, [a.x, a.y, a.z]);
-            });
-          }
-        });
-        sB.eachResidue(r => {
-          if (!r.isProtein()) {
-            r.eachAtom(a => {
-              if (a.atomname.trim() === "C1'") mapB.set(`D_${r.resno}`, [a.x, a.y, a.z]);
-            });
-          }
-        });
-      }
-
-      mapA.forEach((posA, key) => {
-        if (mapB.has(key)) {
+      caMapA.forEach((posA, stdNo) => {
+        if (caMapB.has(stdNo)) {
           ptsA.push(posA);
-          ptsB.push(mapB.get(key));
+          ptsB.push(caMapB.get(stdNo));
         }
       });
 
@@ -1984,21 +1964,24 @@
           appState.transformMatrixB.copy(m4);
 
           appState.compB.setTransform(m4);
-          if (appState.ladderShapeCompB) appState.ladderShapeCompB.setTransform(m4);
-          if (appState.labelShapeCompB) appState.labelShapeCompB.setTransform(m4);
-          if (appState.nzCloudShapeCompB) appState.nzCloudShapeCompB.setTransform(m4);
+
+          if (appState.ladderShapeCompB) {
+            appState.ladderShapeCompB.setTransform(m4);
+          }
+          if (appState.labelShapeCompB) {
+            appState.labelShapeCompB.setTransform(m4);
+          }
+          if (appState.nzCloudShapeCompB) {
+            appState.nzCloudShapeCompB.setTransform(m4);
+          }
 
           appState.stageB.viewer.requestRender();
         }
       }
 
-      // 強制將視窗 B 的相機視角、縮放與中心點與視窗 A 完全同步
       if (appState.stageA && appState.stageB) {
-        appState.isSyncingCam = true;
         const orient = appState.stageA.viewerControls.getOrientation();
         appState.stageB.viewerControls.orient(orient);
-        appState.stageB.viewer.requestRender();
-        appState.isSyncingCam = false;
       }
     }
 
@@ -2143,23 +2126,13 @@
 
       if (appState.focusTarget === 'overview') {
         appState.stageA.autoView(500);
-        if (appState.compB) {
-          if (appState.syncCamera) {
-            setTimeout(() => alignStructureBToA(), 520);
-          } else {
-            appState.stageB.autoView(500);
-          }
-        }
+        if (appState.compB) appState.stageB.autoView(500);
       } else {
         const seleA = getFocusSelectionString(true);
         if (seleA) appState.compA.autoView(seleA, 600);
         if (appState.compB) {
-          if (appState.syncCamera) {
-            setTimeout(() => alignStructureBToA(), 620);
-          } else {
-            const seleB = getFocusSelectionString(false);
-            if (seleB) appState.compB.autoView(seleB, 600);
-          }
+          const seleB = getFocusSelectionString(false);
+          if (seleB) appState.compB.autoView(seleB, 600);
         }
       }
     }
@@ -2214,14 +2187,10 @@
         applyStageARepresentations();
         
         if (appState.focusTarget === 'overview') {
-          comp.autoView(0);
+          comp.autoView(500);
         } else {
           const seleA = getFocusSelectionString(true);
-          if (seleA) comp.autoView(seleA, 0);
-        }
-
-        if (appState.compB) {
-          alignStructureBToA();
+          if (seleA) comp.autoView(seleA, 500);
         }
 
         trajectory.signals.frameChanged.add(function (frameIndex) {
@@ -2300,9 +2269,7 @@
         
         updateDynamicInteractionsAndHUD(appState.compA ? appState.compA.structure : null, comp.structure);
         applyStageBRepresentations();
-
-        // 載入後立即執行 3D Kabsch 對齊與相機視角強制同步
-        comp.autoView(0);
+        comp.autoView(500);
         alignStructureBToA();
 
         try {
@@ -2360,16 +2327,6 @@
       appState.stageA.handleResize();
       appState.stageB.handleResize();
 
-      // 視窗寬度變為一半後，先讓 A 重新置中，再將 B 對齊並同步鏡頭
-      if (appState.compA) {
-        if (appState.focusTarget !== 'overview') {
-          const focusSele = getFocusSelectionString(true);
-          if (focusSele) appState.compA.autoView(focusSele, 0);
-        } else {
-          appState.compA.autoView(0);
-        }
-      }
-
       if (dom.fileSelectorB.value && !appState.compB) {
         loadPdbFileB(dom.fileSelectorB.value);
       } else {
@@ -2411,7 +2368,6 @@
         appState.isSyncingCam = true;
         const orient = appState.stageA.viewerControls.getOrientation();
         appState.stageB.viewerControls.orient(orient);
-        appState.stageB.viewer.requestRender();
         appState.isSyncingCam = false;
       });
 
@@ -2462,7 +2418,7 @@
           dom.fileSelectorB.appendChild(optB);
         });
 
-        await loadPdbFileA(specifiedFile || found[0]);
+        loadPdbFileA(specifiedFile || found[0]);
         if (specifiedFileB) {
           dom.fileSelectorB.value = specifiedFileB;
           enableSplitMode();
@@ -2574,11 +2530,8 @@
         if (appState.focusTarget !== 'overview') {
           setFocusMode('overview');
         } else {
-          if (appState.compA) appState.compA.autoView(0);
-          if (appState.compB) {
-            if (appState.syncCamera) alignStructureBToA();
-            else appState.compB.autoView(0);
-          }
+          if (appState.compA) appState.compA.autoView(500);
+          if (appState.compB) appState.compB.autoView(500);
         }
       });
 
