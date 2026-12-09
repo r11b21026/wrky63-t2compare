@@ -109,7 +109,7 @@
         <span id="sync-status" class="font-bold text-emerald-700">ON</span>
       </button>
 
-      <!-- 新增：NZ 空間分布點雲開關 -->
+      <!-- NZ 空間分布點雲開關 -->
       <button id="btn-toggle-cloud" class="bg-emerald-50/95 backdrop-blur-md border border-emerald-400 hover:bg-emerald-100 text-emerald-900 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0" title="顯示全軌跡 K114(NZ) 空間機率密度點雲（綠=氫鍵鎖定, 紅=偏離斷開）">
         <i data-lucide="scatter-chart" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i>
         <span>NZ點雲:</span>
@@ -348,10 +348,9 @@
     const STANDARD_TARGET_DG = 82;
     const STANDARD_TARGET_B81 = 81;
 
-    // 50–100 ns 窗口參數（三重複串接時每 500 幀為 1 條重複，每幀代表 0.1 ns）
+    // 50–100 ns 窗口參數（支援三重複 750 幀 = 250×3 或 1500 幀 = 500×3）
     const WINDOW_START_NS = 50.0;
     const WINDOW_SPAN_NS = 50.0;
-    const FRAMES_PER_REPLICA = 500;
 
     const MAJOR_GROOVE_ATOMS = {
       'DA': ['N7', 'N6'], 'A': ['N7', 'N6'],
@@ -369,7 +368,6 @@
       syncCamera: true,
       isSyncingCam: false,
 
-      // 預設開啟動態，但同時顯示全軌跡 NZ 空間點雲（停在任何幀或靜態檢視皆可看）
       isPlaying: false,
       fps: 15,
       loopMode: 'loop',
@@ -510,10 +508,11 @@
     }
 
     function updateTimeDisplay(frameIdx, totalFrames) {
-      if (totalFrames >= 1000 && totalFrames % FRAMES_PER_REPLICA === 0) {
-        const repNum = Math.floor(frameIdx / FRAMES_PER_REPLICA) + 1;
-        const localFrame = frameIdx % FRAMES_PER_REPLICA;
-        const currNs = WINDOW_START_NS + (localFrame / (FRAMES_PER_REPLICA - 1)) * WINDOW_SPAN_NS;
+      if (totalFrames >= 300 && totalFrames % 3 === 0) {
+        const framesPerRep = totalFrames / 3;
+        const repNum = Math.floor(frameIdx / framesPerRep) + 1;
+        const localFrame = frameIdx % framesPerRep;
+        const currNs = WINDOW_START_NS + (localFrame / Math.max(1, framesPerRep - 1)) * WINDOW_SPAN_NS;
         dom.simTimeDisplay.textContent = `Rep ${repNum} | ${currNs.toFixed(2)} ns (50–100 ns)`;
       } else {
         const ratio = totalFrames > 1 ? frameIdx / (totalFrames - 1) : 0;
@@ -773,12 +772,12 @@
       appState.dnaRungStubsB = info.rungs;
     }
 
-    // 從多幀軌跡提取全幀 K114(NZ) 座標並建立雙色空間機率點雲（選項 2）
-    function extractNzCloudFromTrajectory(comp, trajectory, kResno, dgResno) {
+    // 相容 NGL FramesTrajectory (asTrajectory: true) 與 Structure.frames 的全軌跡座標提取器
+    async function extractNzCloudFromTrajectory(comp, trajectory, kResno, dgResno) {
       if (!comp || !trajectory || !kResno || !dgResno) return null;
       const st = comp.structure;
-      const frames = trajectory.frames;
-      if (!frames || frames.length === 0) return null;
+      const totalCount = trajectory.frameCount || (trajectory.frames ? trajectory.frames.length : 0);
+      if (totalCount <= 1) return null;
 
       let nzIdx = -1, ceIdx = -1, hzIndices = [], o6Idx = -1;
       st.eachResidue(r => {
@@ -800,16 +799,29 @@
 
       if (nzIdx === -1 || o6Idx === -1) return null;
 
+      const step = Math.max(1, Math.floor(totalCount / 1500));
+      const frameIndices = [];
+      for (let f = 0; f < totalCount; f += step) frameIndices.push(f);
+
+      const getFrameCoords = (fIdx) => {
+        if (trajectory.frames && trajectory.frames[fIdx]) {
+          return Promise.resolve(trajectory.frames[fIdx]);
+        }
+        if (typeof trajectory.getFrame === 'function') {
+          return new Promise((resolve) => {
+            trajectory.getFrame(fIdx, (coords) => resolve(coords));
+          });
+        }
+        return Promise.resolve(null);
+      };
+
       const points = [];
       let lockedCount = 0;
       let sumX = 0, sumY = 0, sumZ = 0;
-
-      // 若總幀數超過 1500 幀，自動均勻取樣最多 1500 個點保持高幀率渲染
-      const step = Math.max(1, Math.floor(frames.length / 1500));
       let sampledTotal = 0;
 
-      for (let f = 0; f < frames.length; f += step) {
-        const coords = frames[f];
+      for (let i = 0; i < frameIndices.length; i++) {
+        const coords = await getFrameCoords(frameIndices[i]);
         if (!coords) continue;
 
         const nx = coords[nzIdx * 3], ny = coords[nzIdx * 3 + 1], nz = coords[nzIdx * 3 + 2];
@@ -847,7 +859,6 @@
 
       if (sampledTotal === 0) return null;
 
-      // 計算 NZ 空間平均位置與 3D 空間擴散半徑 (RMSF)
       const meanX = sumX / sampledTotal;
       const meanY = sumY / sampledTotal;
       const meanZ = sumZ / sampledTotal;
@@ -861,7 +872,7 @@
 
       return {
         points,
-        totalFrames: frames.length,
+        totalFrames: totalCount,
         sampledTotal,
         occupancyPct,
         rmsf,
@@ -890,7 +901,6 @@
 
       const shape = new NGL.Shape("nz_cloud_a");
       const dotRadius = (appState.focusTarget === 'k114') ? 0.13 : 0.18;
-      // 翠綠色代表氫鍵鎖定，珊瑚紅代表對位偏離/斷裂
       const colorLocked = [0.06, 0.73, 0.51];
       const colorBroken = [0.96, 0.25, 0.37];
 
@@ -1202,7 +1212,8 @@
               dom.hudState81Badge.className = 'text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-sky-50 border border-sky-300 text-sky-800';
             } else if (d81 <= 4.5) {
               dom.statusDot81.className = 'w-2 h-2 rounded-full bg-indigo-500 shrink-0';
-              dom.hudDist81Val.textContent = 'text-xs sm:text-sm font-mono font-bold text-indigo-700';
+              // 修正：設定 className 而非覆寫 textContent
+              dom.hudDist81Val.className = 'text-xs sm:text-sm font-mono font-bold text-indigo-700';
               dom.hudDist81Bar.className = 'h-full bg-indigo-500 transition-all duration-150';
               dom.hudState81Badge.textContent = '中距靠攏';
               dom.hudState81Badge.className = 'text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-indigo-50 border border-indigo-300 text-indigo-800';
@@ -1649,17 +1660,6 @@
         color: '#7dd3fc', radiusType: 'size', radiusSize: 0.55, opacity: bgOpacity
       });
 
-      // 在總覽模式下也淡化顯示 K114 側鏈與 DG82/B81 鹼基，讓 NZ 點雲有清楚的物理依附點
-      if (appState.focusTarget === 'overview' && appState.actualKResnoInPdbA) {
-        const keySele = `(${appState.actualKResnoInPdbA} and protein) or ((${appState.actualB81ResnoInPdbA} or ${appState.actualDGResnoInPdbA}) and not protein)`;
-        appState.compA.addRepresentation('licorice', {
-          sele: `(${keySele}) and not hydrogen`,
-          colorScheme: 'element',
-          radius: 0.16,
-          opacity: 0.75
-        });
-      }
-
       updateDnaRungsA();
       updateZincA();
       renderNzCloudA();
@@ -1693,16 +1693,6 @@
         sele: 'nucleic and not protein and not hydrogen and not (_ZN or :ZN or [ZN] or zinc)',
         color: '#7dd3fc', radiusType: 'size', radiusSize: 0.55, opacity: bgOpacity
       });
-
-      if (appState.focusTarget === 'overview' && appState.actualKResnoInPdbB) {
-        const keySeleB = `(${appState.actualKResnoInPdbB} and protein) or ((${appState.actualB81ResnoInPdbB} or ${appState.actualDGResnoInPdbB}) and not protein)`;
-        appState.compB.addRepresentation('licorice', {
-          sele: `(${keySeleB}) and not hydrogen`,
-          colorScheme: 'element',
-          radius: 0.16,
-          opacity: 0.75
-        });
-      }
 
       updateDnaRungsB();
       updateZincB();
@@ -1846,7 +1836,6 @@
       const caMapA = new Map();
       const caMapB = new Map();
 
-      // 優先以 DNA 骨架重原子對齊（與 Colab/VMD 軌跡對齊基準一致），若不足則以蛋白質 CA 對齊
       sA.eachResidue(r => {
         if (!r.isProtein()) {
           r.eachAtom(a => {
@@ -2089,11 +2078,6 @@
         appState.trajCompA = trajComp;
         appState.trajectoryA = trajectory;
 
-        // 提取全軌跡 K114(NZ) 空間點雲
-        appState.nzCloudDataA = extractNzCloudFromTrajectory(
-          comp, trajectory, appState.actualKResnoInPdbA, appState.actualDGResnoInPdbA
-        );
-
         applyStageARepresentations();
         
         if (appState.focusTarget === 'overview') {
@@ -2116,7 +2100,7 @@
           if (appState.focusTarget !== 'overview') updateFocusLicoriceA();
         });
 
-        const handleCount = (count) => {
+        const handleCount = async (count) => {
           if (count > 1) {
             appState.totalFramesA = count;
             dom.slider.max = count - 1;
@@ -2124,8 +2108,8 @@
             updateTimeDisplay(0, count);
             dom.bottomTimeline.classList.remove('hidden');
             dom.bottomTimeline.classList.add('flex');
-            // 重新萃取點雲（確保 frames 已完整就緒）
-            appState.nzCloudDataA = extractNzCloudFromTrajectory(
+
+            appState.nzCloudDataA = await extractNzCloudFromTrajectory(
               comp, trajectory, appState.actualKResnoInPdbA, appState.actualDGResnoInPdbA
             );
             renderNzCloudA();
@@ -2138,7 +2122,7 @@
         };
 
         trajectory.signals.countChanged.add(handleCount);
-        handleCount(trajectory.frameCount || 1);
+        await handleCount(trajectory.frameCount || 1);
 
       } catch (err) {
         console.error('結構 A 載入失敗:', err);
@@ -2172,15 +2156,14 @@
         analyzeStructureForStageB(comp.structure);
         
         updateDynamicInteractionsAndHUD(appState.compA ? appState.compA.structure : null, comp.structure);
+        applyStageBRepresentations();
+        comp.autoView(500);
+        alignStructureBToA();
 
         try {
           const trajCompB = comp.addTrajectory();
           appState.trajCompB = trajCompB;
           appState.trajectoryB = trajCompB.trajectory;
-
-          appState.nzCloudDataB = extractNzCloudFromTrajectory(
-            comp, trajCompB.trajectory, appState.actualKResnoInPdbB, appState.actualDGResnoInPdbB
-          );
 
           trajCompB.trajectory.signals.frameChanged.add(function () {
             updateDnaRungsB();
@@ -2190,11 +2173,11 @@
             updateDynamicInteractionsAndHUD(stA, comp.structure);
           });
 
-          const handleCountB = (count) => {
+          const handleCountB = async (count) => {
             appState.totalFramesB = count || 1;
             const typeStr = (count > 1) ? `[${count}幀]` : `[單結構]`;
             dom.badgeTitleB.textContent = `${labelName.replace(/\.pdb(\.gz)?$/i, '')} ${typeStr}`;
-            appState.nzCloudDataB = extractNzCloudFromTrajectory(
+            appState.nzCloudDataB = await extractNzCloudFromTrajectory(
               comp, trajCompB.trajectory, appState.actualKResnoInPdbB, appState.actualDGResnoInPdbB
             );
             renderNzCloudB();
@@ -2205,14 +2188,10 @@
           };
 
           trajCompB.trajectory.signals.countChanged.add(handleCountB);
-          handleCountB(trajCompB.trajectory.frameCount || 1);
+          await handleCountB(trajCompB.trajectory.frameCount || 1);
         } catch (e) {
           appState.totalFramesB = 1;
         }
-
-        applyStageBRepresentations();
-        comp.autoView(500);
-        alignStructureBToA();
 
       } catch (err) {
         console.error('結構 B 載入失敗:', err);
