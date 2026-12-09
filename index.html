@@ -1974,7 +1974,7 @@
       const R = [ [0,0,0], [0,0,0], [0,0,0] ];
       for (let i = 0; i < 3; i++) {
         for (let j = 0; j < 3; j++) {
-          for (let k = 0; k < 3; k++) R[i][j] += (U[i][k] * E[k][k]) * V_sorted[j][k];
+          for (let k = 0; k < 3; k++) R[i][j] += (V_sorted[i][k] * E[k][k]) * U[j][k];
         }
       }
 
@@ -2000,35 +2000,59 @@
       const ptsA = [];
       const ptsB = [];
 
-      const caMapA = new Map();
-      const caMapB = new Map();
+      const bbMapA = new Map();
+      const bbMapB = new Map();
+      const seqCaA = [];
+      const seqCaB = [];
+
+      const offsetA = appState.actualKResnoInPdbA ? (STANDARD_TARGET_K - appState.actualKResnoInPdbA) : 0;
+      const offsetB = appState.actualKResnoInPdbB ? (STANDARD_TARGET_K - appState.actualKResnoInPdbB) : 0;
 
       sA.eachResidue(r => {
         if (r.isProtein()) {
-          const stdNo = r.resno + (STANDARD_TARGET_K - appState.actualKResnoInPdbA);
+          const stdNo = r.resno + offsetA;
           r.eachAtom(a => {
-            if (a.atomname.trim() === 'CA') caMapA.set(stdNo, [a.x, a.y, a.z]);
+            const an = a.atomname.trim();
+            if (an === 'CA' || an === 'N' || an === 'C') {
+              bbMapA.set(`${stdNo}_${an}`, [a.x, a.y, a.z]);
+            }
+            if (an === 'CA') seqCaA.push([a.x, a.y, a.z]);
           });
         }
       });
 
       sB.eachResidue(r => {
         if (r.isProtein()) {
-          const stdNo = r.resno + (STANDARD_TARGET_K - appState.actualKResnoInPdbB);
+          const stdNo = r.resno + offsetB;
           r.eachAtom(a => {
-            if (a.atomname.trim() === 'CA') caMapB.set(stdNo, [a.x, a.y, a.z]);
+            const an = a.atomname.trim();
+            if (an === 'CA' || an === 'N' || an === 'C') {
+              bbMapB.set(`${stdNo}_${an}`, [a.x, a.y, a.z]);
+            }
+            if (an === 'CA') seqCaB.push([a.x, a.y, a.z]);
           });
         }
       });
 
-      caMapA.forEach((posA, stdNo) => {
-        if (caMapB.has(stdNo)) {
+      bbMapA.forEach((posA, key) => {
+        if (bbMapB.has(key)) {
           ptsA.push(posA);
-          ptsB.push(caMapB.get(stdNo));
+          ptsB.push(bbMapB.get(key));
         }
       });
 
-      if (ptsA.length >= 6) {
+      // 因蛋白序列完全相同，若編號仍有偏移則直接依蛋白 CA 順序一對一疊合
+      if (ptsA.length < 9 && seqCaA.length >= 3 && seqCaB.length >= 3) {
+        ptsA.length = 0;
+        ptsB.length = 0;
+        const minLen = Math.min(seqCaA.length, seqCaB.length);
+        for (let i = 0; i < minLen; i++) {
+          ptsA.push(seqCaA[i]);
+          ptsB.push(seqCaB[i]);
+        }
+      }
+
+      if (ptsA.length >= 3) {
         const matArr = computeKabschTransform(ptsA, ptsB);
         if (matArr) {
           const m4 = new NGL.Matrix4();
@@ -2036,24 +2060,18 @@
           appState.transformMatrixB.copy(m4);
 
           appState.compB.setTransform(m4);
-
-          if (appState.ladderShapeCompB) {
-            appState.ladderShapeCompB.setTransform(m4);
-          }
-          if (appState.labelShapeCompB) {
-            appState.labelShapeCompB.setTransform(m4);
-          }
-          if (appState.nzCloudShapeCompB) {
-            appState.nzCloudShapeCompB.setTransform(m4);
-          }
-
-          appState.stageB.viewer.requestRender();
+          if (appState.ladderShapeCompB) appState.ladderShapeCompB.setTransform(m4);
+          if (appState.labelShapeCompB) appState.labelShapeCompB.setTransform(m4);
+          if (appState.nzCloudShapeCompB) appState.nzCloudShapeCompB.setTransform(m4);
         }
       }
 
-      if (appState.stageA && appState.stageB) {
+      if (appState.stageA && appState.stageB && appState.syncCamera) {
+        appState.isSyncingCam = true;
         const orient = appState.stageA.viewerControls.getOrientation();
         appState.stageB.viewerControls.orient(orient);
+        appState.stageB.viewer.requestRender();
+        appState.isSyncingCam = false;
       }
     }
 
@@ -2212,14 +2230,17 @@
 
       if (appState.focusTarget === 'overview') {
         appState.stageA.autoView(500);
-        if (appState.compB) appState.stageB.autoView(500);
+        if (appState.compB && !appState.syncCamera) appState.stageB.autoView(500);
       } else {
         const seleA = getFocusSelectionString(true);
         if (seleA) appState.compA.autoView(seleA, 600);
-        if (appState.compB) {
+        if (appState.compB && !appState.syncCamera) {
           const seleB = getFocusSelectionString(false);
           if (seleB) appState.compB.autoView(seleB, 600);
         }
+      }
+      if (appState.compB && appState.syncCamera) {
+        alignStructureBToA();
       }
     }
 
@@ -2278,6 +2299,9 @@
         } else {
           const seleA = getFocusSelectionString(true);
           if (seleA) comp.autoView(seleA, 500);
+        }
+        if (appState.compB) {
+          alignStructureBToA();
         }
 
         trajectory.signals.frameChanged.add(function (frameIndex) {
@@ -2363,7 +2387,6 @@
         
         updateDynamicInteractionsAndHUD(appState.compA ? appState.compA.structure : null, comp.structure);
         applyStageBRepresentations();
-        comp.autoView(500);
         alignStructureBToA();
 
         try {
@@ -2392,6 +2415,7 @@
             const typeStr = (effectiveCountB > 1) ? `[${effectiveCountB}幀]` : `[單結構]`;
             dom.badgeTitleB.textContent = `${labelName.replace(/\.pdb(\.gz)?$/i, '')} ${typeStr}`;
             renderNzCloudB();
+            alignStructureBToA();
             configureAndSyncPlayers();
             if (appState.isPlaying && effectiveCountB > 1) {
               trajCompB.trajectory.player.play();
@@ -2469,6 +2493,7 @@
         appState.isSyncingCam = true;
         const orient = appState.stageA.viewerControls.getOrientation();
         appState.stageB.viewerControls.orient(orient);
+        appState.stageB.viewer.requestRender();
         appState.isSyncingCam = false;
       });
 
@@ -2651,7 +2676,10 @@
           setFocusMode('overview');
         } else {
           if (appState.compA) appState.compA.autoView(500);
-          if (appState.compB) appState.compB.autoView(500);
+          if (appState.compB) {
+            if (appState.syncCamera) alignStructureBToA();
+            else appState.compB.autoView(500);
+          }
         }
       });
 
