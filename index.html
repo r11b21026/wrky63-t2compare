@@ -103,16 +103,16 @@
         <span id="split-status" class="font-bold text-slate-500">OFF</span>
       </button>
 
-      <button id="btn-toggle-sync" class="hidden bg-white/95 backdrop-blur-md border border-blue-300 hover:bg-blue-50 text-blue-800 px-2 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center space-x-1 transition shadow-md shrink-0" title="同步視角角度">
+      <button id="btn-toggle-sync" class="hidden bg-white/95 backdrop-blur-md border border-blue-300 hover:bg-blue-50 text-blue-800 px-2 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center space-x-1 transition shadow-md shrink-0" title="同步視角角度與空間對齊">
         <i data-lucide="link" class="w-3.5 h-3.5 text-blue-600 shrink-0"></i>
         <span>同步:</span>
         <span id="sync-status" class="font-bold text-emerald-700">ON</span>
       </button>
 
-      <!-- NZ 空間分布點雲開關 -->
-      <button id="btn-toggle-cloud" class="bg-emerald-50/95 backdrop-blur-md border border-emerald-400 hover:bg-emerald-100 text-emerald-900 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0" title="顯示全軌跡 K114(NZ) 空間機率密度點雲（綠=氫鍵鎖定, 紅=偏離斷開）">
+      <!-- NZ 空間分布點雲開關（僅暫停時顯示） -->
+      <button id="btn-toggle-cloud" class="bg-emerald-50/95 backdrop-blur-md border border-emerald-400 hover:bg-emerald-100 text-emerald-900 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0" title="暫停時顯示全軌跡 K114(NZ) 空間機率密度點雲（綠=氫鍵鎖定, 紅=偏離斷開）">
         <i data-lucide="scatter-chart" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i>
-        <span>NZ點雲:</span>
+        <span>暫停點雲:</span>
         <span id="cloud-status" class="font-bold text-emerald-700">ON</span>
       </button>
 
@@ -203,7 +203,7 @@
       <!-- 指標 3：全軌跡 NZ 空間點雲統計摘要 -->
       <div class="flex flex-col space-y-1 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono">
         <div class="flex items-center justify-between text-[9px] sm:text-[10px]">
-          <span class="text-slate-600 font-bold">50–100 ns 點雲統計</span>
+          <span class="text-slate-600 font-bold">50–100 ns 點雲 (暫停顯示)</span>
           <span id="hud-cloud-frames" class="text-slate-500">-- 幀</span>
         </div>
         <div class="grid grid-cols-2 gap-1 text-[9px] sm:text-[10px] pt-0.5">
@@ -834,13 +834,11 @@
 
           if (!lastWasTer && prevResSeq !== null && resSeq !== prevResSeq && isDnaRes(resName)) {
             let needTer = false;
-            // 情況 1：前一個殘基是 3' 端，或當前殘基是 5' 端，或鏈代號改變，或殘基編號非連續遞增
             if (!isDnaRes(prevResName)) {
               needTer = true;
             } else if (prevResName.endsWith('3') || resName.endsWith('5') || chain !== prevChain || resSeq !== prevResSeq + 1) {
               needTer = true;
             } else if (atomName === 'P' && prevC3 && !Number.isNaN(x)) {
-              // 情況 2：即使編號連續，若雙股交界 O3'/C3' 到下一股 P 距離超過 3.2 Å，也必為另一股起點
               const d = Math.hypot(x - prevC3.x, y - prevC3.y, z - prevC3.z);
               if (d > 3.2) needTer = true;
             }
@@ -975,6 +973,7 @@
       }
     }
 
+    // 僅在「暫停」狀態下（且使用者開啟點雲開關時）才渲染點雲；播放中自動隱藏以保持動態清晰
     function renderNzCloudA() {
       if (appState.nzCloudShapeCompA) {
         appState.stageA.removeComponent(appState.nzCloudShapeCompA);
@@ -992,7 +991,8 @@
       dom.hudCloudOcc.textContent = `${data.occupancyPct.toFixed(1)} %`;
       dom.hudCloudRmsf.textContent = `${data.rmsf.toFixed(2)} Å`;
 
-      if (!appState.showNzCloud || data.points.length === 0) return;
+      // 若正在播放或使用者關閉開關，則不顯示點雲
+      if (appState.isPlaying || !appState.showNzCloud || data.points.length === 0) return;
 
       const shape = new NGL.Shape("nz_cloud_a");
       const dotRadius = (appState.focusTarget === 'k114') ? 0.13 : 0.18;
@@ -1025,7 +1025,8 @@
 
       dom.hudBCloudStat.textContent = `${data.occupancyPct.toFixed(1)}% / ${data.rmsf.toFixed(2)}Å`;
 
-      if (!appState.showNzCloud || data.points.length === 0) return;
+      // 若正在播放或使用者關閉開關，則不顯示點雲
+      if (appState.isPlaying || !appState.showNzCloud || data.points.length === 0) return;
 
       const shape = new NGL.Shape("nz_cloud_b");
       const dotRadius = (appState.focusTarget === 'k114') ? 0.13 : 0.18;
@@ -1920,6 +1921,7 @@
       ];
     }
 
+    // 參考 index-v2.html：優先以蛋白質標準編號 CA 原子（加上核酸骨架）執行 Kabsch 3D 疊合並同步相機
     function alignStructureBToA() {
       if (!appState.compA || !appState.compB) return;
       const sA = appState.compA.structure;
@@ -1927,44 +1929,50 @@
 
       const ptsA = [];
       const ptsB = [];
-      const caMapA = new Map();
-      const caMapB = new Map();
+      const mapA = new Map();
+      const mapB = new Map();
 
+      // 1. 先收集蛋白質 CA 原子（依標準 WRKY 殘基編號對齊）
       sA.eachResidue(r => {
-        if (!r.isProtein()) {
+        if (r.isProtein()) {
+          const stdNo = r.resno + appState.deltaOffsetA;
           r.eachAtom(a => {
-            if (a.atomname.trim() === "C1'") caMapA.set(`DNA_${r.resno}`, [a.x, a.y, a.z]);
+            if (a.atomname.trim() === 'CA') mapA.set(`P_${stdNo}`, [a.x, a.y, a.z]);
           });
         }
       });
       sB.eachResidue(r => {
-        if (!r.isProtein()) {
+        if (r.isProtein()) {
+          const stdNo = r.resno + appState.deltaOffsetB;
           r.eachAtom(a => {
-            if (a.atomname.trim() === "C1'") caMapB.set(`DNA_${r.resno}`, [a.x, a.y, a.z]);
+            if (a.atomname.trim() === 'CA') mapB.set(`P_${stdNo}`, [a.x, a.y, a.z]);
           });
         }
       });
 
-      if (caMapA.size < 6 || caMapB.size < 6) {
-        caMapA.clear(); caMapB.clear();
+      // 2. 若蛋白質配對點不足 6 個，則改用 DNA C1' 原子疊合
+      if (mapA.size < 6 || mapB.size < 6) {
+        mapA.clear(); mapB.clear();
         sA.eachResidue(r => {
-          if (r.isProtein()) {
-            const stdNo = r.resno + appState.deltaOffsetA;
-            r.eachAtom(a => { if (a.atomname.trim() === 'CA') caMapA.set(stdNo, [a.x, a.y, a.z]); });
+          if (!r.isProtein()) {
+            r.eachAtom(a => {
+              if (a.atomname.trim() === "C1'") mapA.set(`D_${r.resno}`, [a.x, a.y, a.z]);
+            });
           }
         });
         sB.eachResidue(r => {
-          if (r.isProtein()) {
-            const stdNo = r.resno + appState.deltaOffsetB;
-            r.eachAtom(a => { if (a.atomname.trim() === 'CA') caMapB.set(stdNo, [a.x, a.y, a.z]); });
+          if (!r.isProtein()) {
+            r.eachAtom(a => {
+              if (a.atomname.trim() === "C1'") mapB.set(`D_${r.resno}`, [a.x, a.y, a.z]);
+            });
           }
         });
       }
 
-      caMapA.forEach((posA, key) => {
-        if (caMapB.has(key)) {
+      mapA.forEach((posA, key) => {
+        if (mapB.has(key)) {
           ptsA.push(posA);
-          ptsB.push(caMapB.get(key));
+          ptsB.push(mapB.get(key));
         }
       });
 
@@ -1984,9 +1992,13 @@
         }
       }
 
+      // 強制將視窗 B 的相機視角、縮放與中心點與視窗 A 完全同步
       if (appState.stageA && appState.stageB) {
+        appState.isSyncingCam = true;
         const orient = appState.stageA.viewerControls.getOrientation();
         appState.stageB.viewerControls.orient(orient);
+        appState.stageB.viewer.requestRender();
+        appState.isSyncingCam = false;
       }
     }
 
@@ -2050,6 +2062,9 @@
       if (appState.trajectoryA && appState.trajectoryA.player) appState.trajectoryA.player.pause();
       if (appState.trajectoryB && appState.trajectoryB.player) appState.trajectoryB.player.pause();
       updatePlayIcon(false);
+      // 暫停時重新顯示 NZ 空間點雲
+      renderNzCloudA();
+      if (appState.compB) renderNzCloudB();
     }
 
     function configureAndSyncPlayers() {
@@ -2071,9 +2086,15 @@
 
     function startPlayback() {
       if (appState.totalFramesA <= 1) return;
-      pausePlayback();
+      if (appState.trajectoryA && appState.trajectoryA.player) appState.trajectoryA.player.pause();
+      if (appState.trajectoryB && appState.trajectoryB.player) appState.trajectoryB.player.pause();
+
       appState.isPlaying = true;
       updatePlayIcon(true);
+      // 播放開始時自動隱藏 NZ 點雲，保持動態畫面純淨
+      renderNzCloudA();
+      if (appState.compB) renderNzCloudB();
+
       configureAndSyncPlayers();
 
       if (appState.trajectoryA && appState.trajectoryA.player) appState.trajectoryA.player.play();
@@ -2122,13 +2143,23 @@
 
       if (appState.focusTarget === 'overview') {
         appState.stageA.autoView(500);
-        if (appState.compB) appState.stageB.autoView(500);
+        if (appState.compB) {
+          if (appState.syncCamera) {
+            setTimeout(() => alignStructureBToA(), 520);
+          } else {
+            appState.stageB.autoView(500);
+          }
+        }
       } else {
         const seleA = getFocusSelectionString(true);
         if (seleA) appState.compA.autoView(seleA, 600);
         if (appState.compB) {
-          const seleB = getFocusSelectionString(false);
-          if (seleB) appState.compB.autoView(seleB, 600);
+          if (appState.syncCamera) {
+            setTimeout(() => alignStructureBToA(), 620);
+          } else {
+            const seleB = getFocusSelectionString(false);
+            if (seleB) appState.compB.autoView(seleB, 600);
+          }
         }
       }
     }
@@ -2155,7 +2186,6 @@
         appState.nzCloudShapeCompA = null;
         appState.nzCloudDataA = null;
 
-        // 預處理 PDB（於雙股 DNA 交界補上 TER，避免骨架連成 U 型）
         const cleanPdbText = await loadAndPreprocessPdb(source);
         const pdbBlob = new Blob([cleanPdbText], { type: 'text/plain' });
 
@@ -2184,10 +2214,14 @@
         applyStageARepresentations();
         
         if (appState.focusTarget === 'overview') {
-          comp.autoView(500);
+          comp.autoView(0);
         } else {
           const seleA = getFocusSelectionString(true);
-          if (seleA) comp.autoView(seleA, 500);
+          if (seleA) comp.autoView(seleA, 0);
+        }
+
+        if (appState.compB) {
+          alignStructureBToA();
         }
 
         trajectory.signals.frameChanged.add(function (frameIndex) {
@@ -2266,7 +2300,9 @@
         
         updateDynamicInteractionsAndHUD(appState.compA ? appState.compA.structure : null, comp.structure);
         applyStageBRepresentations();
-        comp.autoView(500);
+
+        // 載入後立即執行 3D Kabsch 對齊與相機視角強制同步
+        comp.autoView(0);
         alignStructureBToA();
 
         try {
@@ -2324,6 +2360,16 @@
       appState.stageA.handleResize();
       appState.stageB.handleResize();
 
+      // 視窗寬度變為一半後，先讓 A 重新置中，再將 B 對齊並同步鏡頭
+      if (appState.compA) {
+        if (appState.focusTarget !== 'overview') {
+          const focusSele = getFocusSelectionString(true);
+          if (focusSele) appState.compA.autoView(focusSele, 0);
+        } else {
+          appState.compA.autoView(0);
+        }
+      }
+
       if (dom.fileSelectorB.value && !appState.compB) {
         loadPdbFileB(dom.fileSelectorB.value);
       } else {
@@ -2365,6 +2411,7 @@
         appState.isSyncingCam = true;
         const orient = appState.stageA.viewerControls.getOrientation();
         appState.stageB.viewerControls.orient(orient);
+        appState.stageB.viewer.requestRender();
         appState.isSyncingCam = false;
       });
 
@@ -2415,7 +2462,7 @@
           dom.fileSelectorB.appendChild(optB);
         });
 
-        loadPdbFileA(specifiedFile || found[0]);
+        await loadPdbFileA(specifiedFile || found[0]);
         if (specifiedFileB) {
           dom.fileSelectorB.value = specifiedFileB;
           enableSplitMode();
@@ -2527,8 +2574,11 @@
         if (appState.focusTarget !== 'overview') {
           setFocusMode('overview');
         } else {
-          if (appState.compA) appState.compA.autoView(500);
-          if (appState.compB) appState.compB.autoView(500);
+          if (appState.compA) appState.compA.autoView(0);
+          if (appState.compB) {
+            if (appState.syncCamera) alignStructureBToA();
+            else appState.compB.autoView(0);
+          }
         }
       });
 
