@@ -49,7 +49,7 @@
             <span id="hud-b-dist81-val" class="text-sky-700">-- Å</span>
           </div>
           <div class="flex items-center justify-between gap-2 border-t border-slate-200 pt-1">
-            <span class="text-indigo-700">鎖定率 / 擴散:</span>
+            <span id="hud-b-cloud-rep" class="text-indigo-700">Rep1 鎖定/擴散:</span>
             <span id="hud-b-cloud-stat" class="text-indigo-700">--% / --Å</span>
           </div>
           <div class="flex items-center justify-between gap-2 border-t border-slate-200 pt-1">
@@ -110,7 +110,7 @@
       </button>
 
       <!-- NZ 空間分布點雲開關（僅暫停時顯示） -->
-      <button id="btn-toggle-cloud" class="bg-emerald-50/95 backdrop-blur-md border border-emerald-400 hover:bg-emerald-100 text-emerald-900 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0" title="暫停時顯示全軌跡 K114(NZ) 空間機率密度點雲（綠=氫鍵鎖定, 紅=偏離斷開）">
+      <button id="btn-toggle-cloud" class="bg-emerald-50/95 backdrop-blur-md border border-emerald-400 hover:bg-emerald-100 text-emerald-900 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0" title="暫停時顯示當前 Rep 的 K114(NZ) 空間機率密度點雲（綠=氫鍵鎖定, 紅=偏離斷開）">
         <i data-lucide="scatter-chart" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i>
         <span>暫停點雲:</span>
         <span id="cloud-status" class="font-bold text-emerald-700">ON</span>
@@ -200,11 +200,17 @@
 
       <div class="border-t border-slate-200"></div>
 
-      <!-- 指標 3：全軌跡 NZ 空間點雲統計摘要 -->
-      <div class="flex flex-col space-y-1 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono">
+      <!-- 指標 3：當前 Rep 獨立 NZ 空間點雲統計摘要 -->
+      <div class="flex flex-col space-y-1 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono pointer-events-auto">
         <div class="flex items-center justify-between text-[9px] sm:text-[10px]">
-          <span class="text-slate-600 font-bold">50–100 ns 點雲 (暫停顯示)</span>
+          <span id="hud-cloud-title" class="text-slate-700 font-bold">Rep 1 點雲 (暫停顯示)</span>
           <span id="hud-cloud-frames" class="text-slate-500">-- 幀</span>
+        </div>
+        <!-- Rep 快速切換按鈕列（若為 3 重複軌跡自動顯示） -->
+        <div id="rep-switcher-row" class="hidden grid grid-cols-3 gap-1 pt-0.5">
+          <button type="button" data-rep="0" class="rep-tab-btn px-1.5 py-0.5 rounded text-[9px] font-bold bg-cyan-600 text-white border border-cyan-600 transition">Rep 1</button>
+          <button type="button" data-rep="1" class="rep-tab-btn px-1.5 py-0.5 rounded text-[9px] font-bold bg-white text-slate-600 border border-slate-300 hover:bg-slate-100 transition">Rep 2</button>
+          <button type="button" data-rep="2" class="rep-tab-btn px-1.5 py-0.5 rounded text-[9px] font-bold bg-white text-slate-600 border border-slate-300 hover:bg-slate-100 transition">Rep 3</button>
         </div>
         <div class="grid grid-cols-2 gap-1 text-[9px] sm:text-[10px] pt-0.5">
           <div class="flex flex-col">
@@ -361,7 +367,7 @@
     const appState = {
       stageA: null, stageB: null,
       compA: null, trajCompA: null, trajectoryA: null, totalFramesA: 1, currentFrameA: 0,
-      compB: null, trajCompB: null, trajectoryB: null, totalFramesB: 1,
+      compB: null, trajCompB: null, trajectoryB: null, totalFramesB: 1, currentFrameB: 0,
 
       isSplitMode: false,
       syncCamera: true,
@@ -391,6 +397,7 @@
       currentDistance: 2.8,
       currentDistance81A: null,
       nzCloudDataA: null,
+      activeRepIdxA: 0,
       nzCloudShapeCompA: null,
 
       // 視窗 B 追蹤狀態
@@ -407,6 +414,7 @@
       currentDistanceB: 2.8,
       currentDistance81B: null,
       nzCloudDataB: null,
+      activeRepIdxB: 0,
       nzCloudShapeCompB: null,
 
       dnaRungStubsA: [], ladderShapeCompA: null,
@@ -434,6 +442,7 @@
       hudBDistVal: document.getElementById('hud-b-dist-val'),
       hudBBase81Label: document.getElementById('hud-b-base81-label'),
       hudBDist81Val: document.getElementById('hud-b-dist81-val'),
+      hudBCloudRep: document.getElementById('hud-b-cloud-rep'),
       hudBCloudStat: document.getElementById('hud-b-cloud-stat'),
       hudBTauVal: document.getElementById('hud-b-tau-val'),
 
@@ -486,7 +495,9 @@
       hudDist81Val: document.getElementById('hud-distance81-val'),
       hudDist81Bar: document.getElementById('hud-dist81-bar'),
 
+      hudCloudTitle: document.getElementById('hud-cloud-title'),
       hudCloudFrames: document.getElementById('hud-cloud-frames'),
+      repSwitcherRow: document.getElementById('rep-switcher-row'),
       hudCloudOcc: document.getElementById('hud-cloud-occ'),
       hudCloudRmsf: document.getElementById('hud-cloud-rmsf'),
 
@@ -504,6 +515,14 @@
 
     function hideLoading() {
       dom.loadingOverlay.classList.add('opacity-0', 'pointer-events-none');
+    }
+
+    function getRepIndexForFrame(frameIdx, totalFrames) {
+      if (totalFrames >= 300 && totalFrames % 3 === 0) {
+        const framesPerRep = totalFrames / 3;
+        return Math.min(2, Math.max(0, Math.floor(frameIdx / framesPerRep)));
+      }
+      return 0;
     }
 
     function updateTimeDisplay(frameIdx, totalFrames) {
@@ -864,7 +883,66 @@
       return outLines.join('\n');
     }
 
-    // 從已解壓 PDB 文字高速萃取全軌跡 K114(NZ) 空間點雲
+    // 針對一段連續幀切片計算獨立點雲、氫鍵佔有率與 RMSF
+    function computeCloudSegment(frameSlice, repLabel, maxSampleDots = 600) {
+      const segFrames = frameSlice.length;
+      if (segFrames === 0) return null;
+
+      const step = Math.max(1, Math.floor(segFrames / maxSampleDots));
+      const points = [];
+      let lockedCount = 0;
+      let sumX = 0, sumY = 0, sumZ = 0;
+      let sampledTotal = 0;
+
+      for (let f = 0; f < segFrames; f += step) {
+        const item = frameSlice[f];
+        const dist = Math.hypot(item.nz.x - item.o6.x, item.nz.y - item.o6.y, item.nz.z - item.o6.z);
+
+        let angleValid = true;
+        if (item.hz.length > 0) {
+          let maxAngle = 0;
+          for (let h = 0; h < item.hz.length; h++) {
+            const ang = calculateAngle(item.nz, item.hz[h], item.o6);
+            if (ang > maxAngle) maxAngle = ang;
+          }
+          angleValid = (maxAngle >= 120.0);
+        } else if (item.ce) {
+          angleValid = (calculateAngle(item.ce, item.nz, item.o6) >= 90.0);
+        }
+
+        const isBonded = (dist <= 3.5) && angleValid;
+        if (isBonded) lockedCount++;
+        sampledTotal++;
+
+        sumX += item.nz.x; sumY += item.nz.y; sumZ += item.nz.z;
+        points.push({ x: item.nz.x, y: item.nz.y, z: item.nz.z, isBonded });
+      }
+
+      if (sampledTotal === 0) return null;
+
+      const meanX = sumX / sampledTotal;
+      const meanY = sumY / sampledTotal;
+      const meanZ = sumZ / sampledTotal;
+      let sqSum = 0;
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        sqSum += (p.x - meanX) ** 2 + (p.y - meanY) ** 2 + (p.z - meanZ) ** 2;
+      }
+      const rmsf = Math.sqrt(sqSum / sampledTotal);
+      const occupancyPct = (lockedCount / sampledTotal) * 100;
+
+      return {
+        label: repLabel,
+        points,
+        frameCount: segFrames,
+        sampledTotal,
+        occupancyPct,
+        rmsf,
+        centroid: [meanX, meanY, meanZ]
+      };
+    }
+
+    // 從已解壓 PDB 文字萃取全軌跡 K114(NZ) 座標，並依三重複自動拆分為獨立的 Rep 1 / Rep 2 / Rep 3 點雲
     function extractNzCloudFromPdbText(pdbText, kResno, dgResno) {
       if (!pdbText || !kResno || !dgResno) return null;
 
@@ -916,56 +994,23 @@
         const totalFrames = rawFrames.length;
         if (totalFrames <= 1) return null;
 
-        const step = Math.max(1, Math.floor(totalFrames / 1500));
-        const points = [];
-        let lockedCount = 0;
-        let sumX = 0, sumY = 0, sumZ = 0;
-        let sampledTotal = 0;
+        const isTriplicate = (totalFrames >= 300 && totalFrames % 3 === 0);
+        const reps = [];
 
-        for (let f = 0; f < totalFrames; f += step) {
-          const item = rawFrames[f];
-          const dist = Math.hypot(item.nz.x - item.o6.x, item.nz.y - item.o6.y, item.nz.z - item.o6.z);
-
-          let angleValid = true;
-          if (item.hz.length > 0) {
-            let maxAngle = 0;
-            for (let h = 0; h < item.hz.length; h++) {
-              const ang = calculateAngle(item.nz, item.hz[h], item.o6);
-              if (ang > maxAngle) maxAngle = ang;
-            }
-            angleValid = (maxAngle >= 120.0);
-          } else if (item.ce) {
-            angleValid = (calculateAngle(item.ce, item.nz, item.o6) >= 90.0);
+        if (isTriplicate) {
+          const perRep = totalFrames / 3;
+          for (let r = 0; r < 3; r++) {
+            const slice = rawFrames.slice(r * perRep, (r + 1) * perRep);
+            reps.push(computeCloudSegment(slice, `Rep ${r + 1}`, 600));
           }
-
-          const isBonded = (dist <= 3.5) && angleValid;
-          if (isBonded) lockedCount++;
-          sampledTotal++;
-
-          sumX += item.nz.x; sumY += item.nz.y; sumZ += item.nz.z;
-          points.push({ x: item.nz.x, y: item.nz.y, z: item.nz.z, isBonded });
+        } else {
+          reps.push(computeCloudSegment(rawFrames, '全軌跡', 1000));
         }
-
-        if (sampledTotal === 0) return null;
-
-        const meanX = sumX / sampledTotal;
-        const meanY = sumY / sampledTotal;
-        const meanZ = sumZ / sampledTotal;
-        let sqSum = 0;
-        for (let i = 0; i < points.length; i++) {
-          const p = points[i];
-          sqSum += (p.x - meanX) ** 2 + (p.y - meanY) ** 2 + (p.z - meanZ) ** 2;
-        }
-        const rmsf = Math.sqrt(sqSum / sampledTotal);
-        const occupancyPct = (lockedCount / sampledTotal) * 100;
 
         return {
-          points,
           totalFrames,
-          sampledTotal,
-          occupancyPct,
-          rmsf,
-          centroid: [meanX, meanY, meanZ]
+          isTriplicate,
+          reps
         };
       } catch (err) {
         console.error('點雲解析錯誤:', err);
@@ -973,39 +1018,63 @@
       }
     }
 
-    // 僅在「暫停」狀態下（且使用者開啟點雲開關時）才渲染點雲；播放中自動隱藏以保持動態清晰
+    function updateRepSwitcherButtons() {
+      const data = appState.nzCloudDataA;
+      if (!data || !data.isTriplicate) {
+        dom.repSwitcherRow.classList.add('hidden');
+        return;
+      }
+      dom.repSwitcherRow.classList.remove('hidden');
+      const btns = dom.repSwitcherRow.querySelectorAll('.rep-tab-btn');
+      btns.forEach((btn, idx) => {
+        if (idx === appState.activeRepIdxA) {
+          btn.className = 'rep-tab-btn px-1.5 py-0.5 rounded text-[9px] font-bold bg-cyan-600 text-white border border-cyan-600 transition';
+        } else {
+          btn.className = 'rep-tab-btn px-1.5 py-0.5 rounded text-[9px] font-bold bg-white text-slate-600 border border-slate-300 hover:bg-slate-100 transition';
+        }
+      });
+    }
+
+    // 僅在「暫停」狀態下（且使用者開啟點雲開關時）才渲染當前 Rep 的獨立點雲；播放中自動隱藏
     function renderNzCloudA() {
       if (appState.nzCloudShapeCompA) {
         appState.stageA.removeComponent(appState.nzCloudShapeCompA);
         appState.nzCloudShapeCompA = null;
       }
       const data = appState.nzCloudDataA;
-      if (!data) {
+      if (!data || !data.reps || data.reps.length === 0) {
+        dom.hudCloudTitle.textContent = '無多幀點雲';
         dom.hudCloudFrames.textContent = '單幀無點雲';
         dom.hudCloudOcc.textContent = '-- %';
         dom.hudCloudRmsf.textContent = '-- Å';
+        dom.repSwitcherRow.classList.add('hidden');
         return;
       }
 
-      dom.hudCloudFrames.textContent = `${data.totalFrames} 幀`;
-      dom.hudCloudOcc.textContent = `${data.occupancyPct.toFixed(1)} %`;
-      dom.hudCloudRmsf.textContent = `${data.rmsf.toFixed(2)} Å`;
+      const repIdx = data.isTriplicate ? Math.min(appState.activeRepIdxA, data.reps.length - 1) : 0;
+      const seg = data.reps[repIdx];
+      updateRepSwitcherButtons();
 
-      if (appState.isPlaying || !appState.showNzCloud || data.points.length === 0) return;
+      dom.hudCloudTitle.textContent = `${seg.label} 點雲 (暫停顯示)`;
+      dom.hudCloudFrames.textContent = `${seg.frameCount} 幀`;
+      dom.hudCloudOcc.textContent = `${seg.occupancyPct.toFixed(1)} %`;
+      dom.hudCloudRmsf.textContent = `${seg.rmsf.toFixed(2)} Å`;
+
+      if (appState.isPlaying || !appState.showNzCloud || seg.points.length === 0) return;
 
       const shape = new NGL.Shape("nz_cloud_a");
       const dotRadius = (appState.focusTarget === 'k114') ? 0.13 : 0.18;
       const colorLocked = [0.06, 0.73, 0.51];
       const colorBroken = [0.96, 0.25, 0.37];
 
-      for (let i = 0; i < data.points.length; i++) {
-        const p = data.points[i];
+      for (let i = 0; i < seg.points.length; i++) {
+        const p = seg.points[i];
         shape.addSphere([p.x, p.y, p.z], p.isBonded ? colorLocked : colorBroken, dotRadius);
       }
 
       const shapeComp = appState.stageA.addComponentFromObject(shape);
       shapeComp.addRepresentation("buffer", {
-        opacity: (appState.focusTarget === 'zinc') ? 0.12 : 0.55,
+        opacity: (appState.focusTarget === 'zinc') ? 0.12 : 0.60,
         sphereDetail: 1
       });
       appState.nzCloudShapeCompA = shapeComp;
@@ -1017,28 +1086,33 @@
         appState.nzCloudShapeCompB = null;
       }
       const data = appState.nzCloudDataB;
-      if (!data) {
+      if (!data || !data.reps || data.reps.length === 0) {
+        dom.hudBCloudRep.textContent = '點雲統計:';
         dom.hudBCloudStat.textContent = '--% / --Å';
         return;
       }
 
-      dom.hudBCloudStat.textContent = `${data.occupancyPct.toFixed(1)}% / ${data.rmsf.toFixed(2)}Å`;
+      const repIdx = data.isTriplicate ? Math.min(appState.activeRepIdxB, data.reps.length - 1) : 0;
+      const seg = data.reps[repIdx];
 
-      if (appState.isPlaying || !appState.showNzCloud || data.points.length === 0) return;
+      dom.hudBCloudRep.textContent = `${seg.label} 鎖定/擴散:`;
+      dom.hudBCloudStat.textContent = `${seg.occupancyPct.toFixed(1)}% / ${seg.rmsf.toFixed(2)}Å`;
+
+      if (appState.isPlaying || !appState.showNzCloud || seg.points.length === 0) return;
 
       const shape = new NGL.Shape("nz_cloud_b");
       const dotRadius = (appState.focusTarget === 'k114') ? 0.13 : 0.18;
       const colorLocked = [0.06, 0.73, 0.51];
       const colorBroken = [0.96, 0.25, 0.37];
 
-      for (let i = 0; i < data.points.length; i++) {
-        const p = data.points[i];
+      for (let i = 0; i < seg.points.length; i++) {
+        const p = seg.points[i];
         shape.addSphere([p.x, p.y, p.z], p.isBonded ? colorLocked : colorBroken, dotRadius);
       }
 
       const shapeComp = appState.stageB.addComponentFromObject(shape);
       shapeComp.addRepresentation("buffer", {
-        opacity: (appState.focusTarget === 'zinc') ? 0.12 : 0.55,
+        opacity: (appState.focusTarget === 'zinc') ? 0.12 : 0.60,
         sphereDetail: 1
       });
       if (appState.transformMatrixB) {
@@ -1276,7 +1350,6 @@
             dom.statusIndicatorDot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
             dom.hudDistVal.className = 'text-xs sm:text-sm font-mono font-bold text-rose-700';
             dom.hudDistBar.className = 'h-full bg-rose-500 transition-all duration-150';
-            dom.hudStateBadge.className = 'text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-rose-50 border border-rose-300 text-rose-800';
             dom.hudStateBadge.textContent = (dist > DIST_CUTOFF) ? '鍵長斷開' : '角度不符';
           }
         }
@@ -1919,7 +1992,6 @@
       ];
     }
 
-    // 參考 index-v2.html：依標準 WRKY 蛋白質編號 CA 原子執行 Kabsch 疊合並同步相機
     function alignStructureBToA() {
       if (!appState.compA || !appState.compB) return;
       const sA = appState.compA.structure;
@@ -1990,14 +2062,28 @@
       let f = Math.max(0, Math.min(targetFrame, maxF));
       appState.currentFrameA = f;
 
+      const repIdxA = getRepIndexForFrame(f, appState.totalFramesA);
+      const repChangedA = (repIdxA !== appState.activeRepIdxA);
+      appState.activeRepIdxA = repIdxA;
+
       if (appState.trajectoryA) {
         appState.trajectoryA.setFrame(f);
       }
       if (appState.trajectoryB) {
         const totalB = Math.max(appState.trajectoryB.frameCount || 1, appState.totalFramesB || 1);
         const frameB = f % totalB;
+        appState.currentFrameB = frameB;
+        const repIdxB = getRepIndexForFrame(frameB, totalB);
+        const repChangedB = (repIdxB !== appState.activeRepIdxB);
+        appState.activeRepIdxB = repIdxB;
+
         appState.trajectoryB.setFrame(frameB);
         appState.stageB.viewer.requestRender();
+        if (repChangedB) renderNzCloudB();
+      }
+
+      if (repChangedA) {
+        renderNzCloudA();
       }
 
       const stA = appState.compA ? appState.compA.structure : null;
@@ -2045,7 +2131,7 @@
       if (appState.trajectoryA && appState.trajectoryA.player) appState.trajectoryA.player.pause();
       if (appState.trajectoryB && appState.trajectoryB.player) appState.trajectoryB.player.pause();
       updatePlayIcon(false);
-      // 暫停時重新顯示 NZ 空間點雲
+      // 暫停時重新顯示當前 Rep 的 NZ 空間點雲
       renderNzCloudA();
       if (appState.compB) renderNzCloudB();
     }
@@ -2158,6 +2244,7 @@
         appState.labelShapeCompA = null;
         appState.nzCloudShapeCompA = null;
         appState.nzCloudDataA = null;
+        appState.activeRepIdxA = 0;
 
         const cleanPdbText = await loadAndPreprocessPdb(source);
         const pdbBlob = new Blob([cleanPdbText], { type: 'text/plain' });
@@ -2198,6 +2285,12 @@
           dom.slider.value = frameIndex;
           dom.sliderCurr.textContent = frameIndex;
           updateTimeDisplay(frameIndex, appState.totalFramesA);
+
+          const newRepIdx = getRepIndexForFrame(frameIndex, appState.totalFramesA);
+          if (newRepIdx !== appState.activeRepIdxA) {
+            appState.activeRepIdxA = newRepIdx;
+            renderNzCloudA();
+          }
 
           const stB = appState.compB ? appState.compB.structure : null;
           updateDynamicInteractionsAndHUD(comp.structure, stB);
@@ -2247,6 +2340,7 @@
         appState.labelShapeCompB = null;
         appState.nzCloudShapeCompB = null;
         appState.nzCloudDataB = null;
+        appState.activeRepIdxB = 0;
 
         const cleanPdbText = await loadAndPreprocessPdb(source);
         const pdbBlob = new Blob([cleanPdbText], { type: 'text/plain' });
@@ -2277,7 +2371,14 @@
           appState.trajCompB = trajCompB;
           appState.trajectoryB = trajCompB.trajectory;
 
-          trajCompB.trajectory.signals.frameChanged.add(function () {
+          trajCompB.trajectory.signals.frameChanged.add(function (frameIdxB) {
+            appState.currentFrameB = frameIdxB;
+            const newRepIdxB = getRepIndexForFrame(frameIdxB, appState.totalFramesB);
+            if (newRepIdxB !== appState.activeRepIdxB) {
+              appState.activeRepIdxB = newRepIdxB;
+              renderNzCloudB();
+            }
+
             updateDnaRungsB();
             updateZincB();
             if (appState.focusTarget !== 'overview') updateFocusLicoriceB();
@@ -2459,6 +2560,25 @@
         dom.fileSelectorB.appendChild(opt);
         if (!appState.isSplitMode) enableSplitMode();
         loadPdbFileB(file, file.name);
+      });
+
+      // 點擊 Rep 1 / Rep 2 / Rep 3 按鈕快速跳轉至該重複實驗起始幀並更新該 Rep 點雲
+      dom.repSwitcherRow.addEventListener('click', (e) => {
+        const btn = e.target.closest('.rep-tab-btn');
+        if (!btn) return;
+        const repIdx = parseInt(btn.dataset.rep, 10);
+        if (Number.isNaN(repIdx)) return;
+
+        pausePlayback();
+        appState.activeRepIdxA = repIdx;
+        appState.activeRepIdxB = repIdx;
+
+        if (appState.totalFramesA >= 300 && appState.totalFramesA % 3 === 0) {
+          const framesPerRep = appState.totalFramesA / 3;
+          setFrame(repIdx * framesPerRep);
+        }
+        renderNzCloudA();
+        if (appState.compB) renderNzCloudB();
       });
 
       dom.btnPlay.addEventListener('click', togglePlay);
