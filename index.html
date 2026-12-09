@@ -1,0 +1,2492 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>WRKY63 左右雙分割對比分子播放器 (50–100 ns NZ 空間分布)</title>
+  <script>window.tailwind = { config: { corePlugins: { preflight: true } } };</script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- NGL Viewer WebGL 渲染引擎 -->
+  <script src="https://cdn.jsdelivr.net/npm/ngl@2.0.0-dev.37/dist/ngl.js"></script>
+
+  <style>
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background-color: #ffffff; color: #1e293b; user-select: none; touch-action: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    input[type=range] { accent-color: #0284c7; }
+    .custom-bottom-timeline { bottom: calc(3.6rem + env(safe-area-inset-bottom, 0px)); }
+    @media (min-width: 640px) { .custom-bottom-timeline { bottom: 2.6rem; } }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="w-screen h-screen relative bg-white flex flex-col">
+
+  <!-- 3D 渲染視窗容器 -->
+  <div id="viewport-container" class="w-full h-full relative flex flex-row overflow-hidden bg-white">
+    <!-- 左側視窗 (Panel A) -->
+    <div id="viewport-a" class="w-full h-full relative cursor-grab active:cursor-grabbing"></div>
+
+    <!-- 右側視窗 (Panel B - 左右對比時展開) -->
+    <div id="viewport-b" class="hidden w-1/2 h-full relative cursor-grab active:cursor-grabbing border-l border-slate-300">
+      <!-- Panel B 標題與即時標籤 -->
+      <div class="absolute top-24 sm:top-16 left-2 right-2 sm:left-3 sm:right-3 z-10 pointer-events-none flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5">
+        <div class="inline-flex items-center space-x-1.5 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-lg border border-purple-300 text-[10px] sm:text-[11px] font-mono font-bold text-purple-800 shadow-md self-start max-w-full truncate">
+          <span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-300 shrink-0">Panel B</span>
+          <span id="badge-title-b" class="truncate text-slate-800">對比結構</span>
+        </div>
+        <!-- 右側視窗專屬動態測距與空間統計卡片 (HUD B) -->
+        <div id="hud-b-badge" class="bg-white/95 backdrop-blur-md px-2.5 py-1.5 rounded-xl border border-slate-300 text-[10px] sm:text-[11px] font-mono font-bold shadow-md self-start sm:self-auto shrink-0 flex flex-col gap-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-600">DG82:</span>
+            <span id="hud-b-dist-val" class="text-emerald-700">-- Å</span>
+          </div>
+          <div class="flex items-center justify-between gap-2 border-t border-slate-200 pt-1">
+            <span id="hud-b-base81-label" class="text-sky-700">Base81:</span>
+            <span id="hud-b-dist81-val" class="text-sky-700">-- Å</span>
+          </div>
+          <div class="flex items-center justify-between gap-2 border-t border-slate-200 pt-1">
+            <span class="text-indigo-700">鎖定率 / 擴散:</span>
+            <span id="hud-b-cloud-stat" class="text-indigo-700">--% / --Å</span>
+          </div>
+          <div class="flex items-center justify-between gap-2 border-t border-slate-200 pt-1">
+            <span class="text-amber-700">τ4 / τ4':</span>
+            <span id="hud-b-tau-val" class="text-amber-700">-- / --</span>
+          </div>
+          <div class="grid grid-cols-2 gap-x-2 gap-y-0.5 border-t border-slate-200 pt-1 text-[9px] text-slate-600">
+            <span><span id="hud-b-zn-label-0">Zn1</span>: <strong id="hud-b-zn-val-0" class="text-slate-800">--</strong></span>
+            <span><span id="hud-b-zn-label-1">Zn2</span>: <strong id="hud-b-zn-val-1" class="text-slate-800">--</strong></span>
+            <span><span id="hud-b-zn-label-2">Zn3</span>: <strong id="hud-b-zn-val-2" class="text-slate-800">--</strong></span>
+            <span><span id="hud-b-zn-label-3">Zn4</span>: <strong id="hud-b-zn-val-3" class="text-slate-800">--</strong></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 頂部響應式控制列 -->
+  <header class="absolute top-2.5 sm:top-3 left-2.5 sm:left-3 right-2.5 sm:right-3 z-20 flex flex-col sm:flex-row sm:items-center sm:justify-between pointer-events-none gap-2">
+    <!-- 結構選擇器與本機匯入群組 -->
+    <div id="selectors-group" class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto w-full sm:w-auto">
+      <div class="bg-white/95 backdrop-blur-md border border-cyan-300 rounded-xl px-2 py-1 sm:px-2.5 sm:py-1.5 flex items-center space-x-1.5 shadow-md flex-1 sm:w-64 min-w-0">
+        <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 border border-cyan-300 shrink-0">A</span>
+        <select id="file-selector-a" class="bg-slate-50 border border-slate-300 text-slate-800 text-[11px] sm:text-xs rounded-lg px-1.5 py-1 w-full truncate focus:outline-none cursor-pointer">
+          <option value="" disabled selected>選擇或匯入 PDB...</option>
+        </select>
+        <label for="upload-pdb-a" title="從本機匯入 Panel A 軌跡 (.pdb / .pdb.gz)" class="p-1 rounded-lg bg-cyan-50 hover:bg-cyan-100 border border-cyan-300 text-cyan-800 cursor-pointer shrink-0 transition">
+          <i data-lucide="folder-open" class="w-3.5 h-3.5"></i>
+        </label>
+        <input id="upload-pdb-a" type="file" accept=".pdb,.gz" class="hidden" />
+      </div>
+
+      <div id="file-box-b" class="hidden bg-white/95 backdrop-blur-md border border-purple-300 rounded-xl px-2 py-1 sm:px-2.5 sm:py-1.5 flex items-center space-x-1.5 shadow-md flex-1 sm:w-64 min-w-0">
+        <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-300 shrink-0">B</span>
+        <select id="file-selector-b" class="bg-slate-50 border border-slate-300 text-slate-800 text-[11px] sm:text-xs rounded-lg px-1.5 py-1 w-full truncate focus:outline-none cursor-pointer">
+          <option value="" disabled selected>選擇或匯入對比結構 B...</option>
+        </select>
+        <label for="upload-pdb-b" title="從本機匯入 Panel B 軌跡 (.pdb / .pdb.gz)" class="p-1 rounded-lg bg-purple-50 hover:bg-purple-100 border border-purple-300 text-purple-800 cursor-pointer shrink-0 transition">
+          <i data-lucide="folder-open" class="w-3.5 h-3.5"></i>
+        </label>
+        <input id="upload-pdb-b" type="file" accept=".pdb,.gz" class="hidden" />
+      </div>
+    </div>
+
+    <!-- 功能按鈕列 -->
+    <div class="flex items-center space-x-1.5 sm:space-x-2 pointer-events-auto overflow-x-auto no-scrollbar pb-0.5 sm:pb-0 shrink-0">
+      <button id="btn-toggle-split" class="bg-white/95 backdrop-blur-md border border-purple-300 hover:bg-purple-50 text-purple-800 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0" title="左右各放一個 PDB 同步對比">
+        <i data-lucide="columns-2" class="w-3.5 h-3.5 text-purple-600 shrink-0"></i>
+        <span class="hidden sm:inline">左右對比:</span>
+        <span class="sm:hidden">對比:</span>
+        <span id="split-status" class="font-bold text-slate-500">OFF</span>
+      </button>
+
+      <button id="btn-toggle-sync" class="hidden bg-white/95 backdrop-blur-md border border-blue-300 hover:bg-blue-50 text-blue-800 px-2 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center space-x-1 transition shadow-md shrink-0" title="同步視角角度">
+        <i data-lucide="link" class="w-3.5 h-3.5 text-blue-600 shrink-0"></i>
+        <span>同步:</span>
+        <span id="sync-status" class="font-bold text-emerald-700">ON</span>
+      </button>
+
+      <!-- 新增：NZ 空間分布點雲開關 -->
+      <button id="btn-toggle-cloud" class="bg-emerald-50/95 backdrop-blur-md border border-emerald-400 hover:bg-emerald-100 text-emerald-900 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0" title="顯示全軌跡 K114(NZ) 空間機率密度點雲（綠=氫鍵鎖定, 紅=偏離斷開）">
+        <i data-lucide="scatter-chart" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i>
+        <span>NZ點雲:</span>
+        <span id="cloud-status" class="font-bold text-emerald-700">ON</span>
+      </button>
+
+      <button id="btn-toggle-interpolate" class="bg-white/95 backdrop-blur-md border border-cyan-300 hover:bg-cyan-50 text-cyan-800 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0" title="開啟 Spline 內插補幀">
+        <i data-lucide="activity" class="w-3.5 h-3.5 text-cyan-600 shrink-0"></i>
+        <span>平滑:</span>
+        <span id="interpolate-status" class="font-bold text-emerald-700">ON</span>
+      </button>
+
+      <!-- 特寫 K114 - B81/82 -->
+      <button id="btn-focus-pair" title="特寫 K114 與 Base 81 / DG82 氫鍵介面" class="bg-white/95 backdrop-blur-md border border-emerald-400 hover:bg-emerald-50 text-emerald-800 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0">
+        <i data-lucide="sparkles" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 shrink-0"></i>
+        <span id="focus-k114-text">特寫 K114</span>
+      </button>
+
+      <!-- 特寫 C2HC 鋅指中心 -->
+      <button id="btn-focus-zinc" title="特寫 Zn2+ 與 C2HC 四個配位側鏈" class="bg-white/95 backdrop-blur-md border border-amber-400 hover:bg-amber-50 text-amber-800 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0">
+        <i data-lucide="atom" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-600 shrink-0"></i>
+        <span id="focus-zinc-text">特寫 Zn 指</span>
+      </button>
+
+      <button id="btn-reset-view" title="重設整體視角 (R)" class="bg-white/95 backdrop-blur-md border border-slate-300 hover:bg-slate-100 text-slate-700 hover:text-slate-950 p-1.5 sm:p-2 rounded-xl text-xs transition shadow-md shrink-0">
+        <i data-lucide="maximize" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- 左上方統一資訊群組 -->
+  <div id="left-hud-stack" class="absolute top-24 sm:top-16 left-2.5 sm:left-3 z-20 pointer-events-none flex flex-col items-start gap-1.5 sm:gap-2 max-w-[54vw] sm:max-w-[270px] max-h-[calc(100vh-11rem)] overflow-y-auto no-scrollbar">
+    <!-- Panel A 標題標籤 -->
+    <div class="inline-flex items-center space-x-1.5 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-lg border border-cyan-300 text-[10px] sm:text-[11px] font-mono font-bold text-cyan-800 shadow-md max-w-full">
+      <span class="px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 border border-cyan-300 shrink-0">Panel A</span>
+      <span id="badge-title-a" class="truncate text-slate-800">主結構</span>
+    </div>
+
+    <!-- K114 - DNA 雙重距離與點雲空間統計 HUD 面板 -->
+    <div id="hud-panel" class="bg-white/95 backdrop-blur-md border border-slate-300 rounded-xl sm:rounded-2xl p-2 sm:p-2.5 shadow-lg flex flex-col space-y-1.5 w-full transition-all duration-300">
+      <!-- 指標 1：K114(NZ) - DG82(O6) -->
+      <div class="flex flex-col space-y-1">
+        <div class="flex flex-wrap items-center justify-between gap-1">
+          <span class="text-[10px] sm:text-[11px] font-bold text-slate-800 flex items-center gap-1">
+            <span id="status-indicator-dot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
+            <span>K114 - DG82(O6)</span>
+          </span>
+          <span id="hud-state-badge" class="text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-emerald-50 border border-emerald-300 text-emerald-800">
+            氫鍵鎖定
+          </span>
+        </div>
+
+        <div class="flex items-baseline justify-between">
+          <span class="text-[10px] text-slate-500">當前鍵長:</span>
+          <span id="hud-distance-val" class="text-xs sm:text-sm font-mono font-bold text-emerald-700">-- Å</span>
+        </div>
+
+        <div class="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden flex relative">
+          <div id="hud-dist-bar" class="h-full bg-emerald-500 transition-all duration-150" style="width: 28%;"></div>
+          <div class="absolute top-0 bottom-0 left-[50%] w-0.5 bg-rose-500 z-10" title="3.5 Å 截斷門檻"></div>
+        </div>
+      </div>
+
+      <div class="border-t border-slate-200"></div>
+
+      <!-- 指標 2：K114(NZ) - Base 81 Major-Groove Edge -->
+      <div class="flex flex-col space-y-1">
+        <div class="flex flex-wrap items-center justify-between gap-1">
+          <span class="text-[10px] sm:text-[11px] font-bold text-sky-800 flex items-center gap-1">
+            <span id="status-dot-81" class="w-2 h-2 rounded-full bg-sky-500 shrink-0"></span>
+            <span id="hud-base81-title">K114 - B81 Edge</span>
+          </span>
+          <span id="hud-state81-badge" class="text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-sky-50 border border-sky-300 text-sky-800">
+            Major Edge
+          </span>
+        </div>
+
+        <div class="flex items-baseline justify-between">
+          <span id="hud-base81-atom-hint" class="text-[9px] sm:text-[10px] text-slate-500">大溝邊緣距離:</span>
+          <span id="hud-distance81-val" class="text-xs sm:text-sm font-mono font-bold text-sky-700">-- Å</span>
+        </div>
+
+        <div class="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden flex relative">
+          <div id="hud-dist81-bar" class="h-full bg-sky-500 transition-all duration-150" style="width: 35%;"></div>
+          <div class="absolute top-0 bottom-0 left-[50%] w-0.5 bg-amber-500 z-10" title="3.5 Å 參考線"></div>
+        </div>
+      </div>
+
+      <div class="border-t border-slate-200"></div>
+
+      <!-- 指標 3：全軌跡 NZ 空間點雲統計摘要 -->
+      <div class="flex flex-col space-y-1 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono">
+        <div class="flex items-center justify-between text-[9px] sm:text-[10px]">
+          <span class="text-slate-600 font-bold">50–100 ns 點雲統計</span>
+          <span id="hud-cloud-frames" class="text-slate-500">-- 幀</span>
+        </div>
+        <div class="grid grid-cols-2 gap-1 text-[9px] sm:text-[10px] pt-0.5">
+          <div class="flex flex-col">
+            <span class="text-[8px] text-slate-500">氫鍵佔有率</span>
+            <span id="hud-cloud-occ" class="font-bold text-emerald-700">-- %</span>
+          </div>
+          <div class="flex flex-col border-l border-slate-200 pl-1.5">
+            <span class="text-[8px] text-slate-500">NZ 空間擴散 (RMSF)</span>
+            <span id="hud-cloud-rmsf" class="font-bold text-indigo-700">-- Å</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 text-[8px] text-slate-600 pt-0.5 border-t border-slate-200/70">
+          <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>鎖定 (≤3.5Å)</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500 inline-block"></span>偏離 (>3.5Å)</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- C2HC 鋅指配位與四面體指數即時動態面板 -->
+    <div id="zinc-hud-panel" class="bg-white/95 backdrop-blur-md border border-amber-300 rounded-xl sm:rounded-2xl p-2 sm:p-2.5 shadow-lg flex flex-col space-y-1.5 w-full transition-all duration-300">
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-[10px] sm:text-[11px] font-bold text-amber-800 flex items-center gap-1">
+          <span id="zn-status-dot" class="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
+          <span>C2HC 鋅指動態監測</span>
+        </span>
+        <span id="zn-geom-badge" class="text-[8px] sm:text-[9px] font-mono px-1.5 py-0.5 rounded font-bold bg-amber-50 border border-amber-300 text-amber-800">
+          四面體檢測
+        </span>
+      </div>
+
+      <!-- 四面體指數 τ4 與 τ4' -->
+      <div class="grid grid-cols-2 gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 font-mono">
+        <div class="flex flex-col">
+          <span class="text-[9px] text-slate-500">τ4 指數</span>
+          <span id="hud-tau4-val" class="text-xs sm:text-sm font-bold text-amber-700">--</span>
+        </div>
+        <div class="flex flex-col border-l border-slate-200 pl-2">
+          <span class="text-[9px] text-slate-500">τ4' 指數</span>
+          <span id="hud-tau4p-val" class="text-xs sm:text-sm font-bold text-orange-700">--</span>
+        </div>
+      </div>
+
+      <!-- C2HC 四個配位側鏈鍵長 -->
+      <div class="grid grid-cols-2 gap-x-2 gap-y-1 text-[10px] font-mono pt-0.5">
+        <div class="flex items-center justify-between bg-slate-100 border border-slate-200/80 px-1.5 py-0.5 rounded">
+          <span id="zn-label-0" class="text-amber-800 font-semibold">C1(SG)</span>
+          <span id="zn-bond-0" class="font-bold text-slate-800">-- Å</span>
+        </div>
+        <div class="flex items-center justify-between bg-slate-100 border border-slate-200/80 px-1.5 py-0.5 rounded">
+          <span id="zn-label-1" class="text-amber-800 font-semibold">C2(SG)</span>
+          <span id="zn-bond-1" class="font-bold text-slate-800">-- Å</span>
+        </div>
+        <div class="flex items-center justify-between bg-slate-100 border border-slate-200/80 px-1.5 py-0.5 rounded">
+          <span id="zn-label-2" class="text-sky-800 font-semibold">H3(N)</span>
+          <span id="zn-bond-2" class="font-bold text-slate-800">-- Å</span>
+        </div>
+        <div class="flex items-center justify-between bg-slate-100 border border-slate-200/80 px-1.5 py-0.5 rounded">
+          <span id="zn-label-3" class="text-amber-800 font-semibold">C4(SG)</span>
+          <span id="zn-bond-3" class="font-bold text-slate-800">-- Å</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- DNA 鹼基顏色圖例 -->
+    <div id="base-legend" class="bg-white/95 backdrop-blur-md border border-slate-300 rounded-lg sm:rounded-xl px-2 py-1 sm:px-2.5 sm:py-1.5 shadow-md text-[9px] sm:text-[10px] font-mono inline-flex items-center gap-1.5 sm:gap-2">
+      <span class="text-slate-600 font-bold border-r border-slate-300 pr-1.5">DNA</span>
+      <div class="flex items-center space-x-1"><span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full" style="background:#3859F2"></span><span class="text-slate-700 font-bold">A</span></div>
+      <div class="flex items-center space-x-1"><span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full" style="background:#EB4759"></span><span class="text-slate-700 font-bold">T</span></div>
+      <div class="flex items-center space-x-1"><span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full" style="background:#F29433"></span><span class="text-slate-700 font-bold">C</span></div>
+      <div class="flex items-center space-x-1"><span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full" style="background:#26CC40"></span><span class="text-slate-700 font-bold">G</span></div>
+    </div>
+  </div>
+
+  <!-- 載入遮罩 -->
+  <div id="loading-overlay" class="absolute inset-0 z-50 bg-white/80 backdrop-blur-sm flex flex-col items-center justify-center transition-opacity duration-200 pointer-events-none">
+    <div class="bg-white border border-cyan-300 rounded-2xl p-5 flex flex-col items-center space-y-2.5 shadow-xl">
+      <div class="w-8 h-8 border-4 border-cyan-200 border-t-cyan-600 rounded-full animate-spin"></div>
+      <div class="text-xs font-mono text-cyan-800 font-bold" id="loading-text">載入結構與計算點雲中...</div>
+    </div>
+  </div>
+
+  <!-- 底部播放控制器（50–100 ns 三重複串接，單輪 50 ns） -->
+  <footer id="bottom-timeline" class="hidden absolute custom-bottom-timeline left-2.5 right-2.5 sm:left-12 sm:right-12 z-20 pointer-events-none flex flex-col items-center">
+    <div class="bg-white/95 backdrop-blur-md border border-slate-300 w-full max-w-xl rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 shadow-xl pointer-events-auto flex flex-col gap-1.5 sm:gap-2">
+      <!-- 模擬時間資訊列 -->
+      <div class="flex items-center justify-between text-[10px] sm:text-[11px] font-mono text-slate-600 px-0.5">
+        <span>Frame: <strong id="slider-curr-frame" class="text-cyan-700">0</strong> / <span id="slider-total-frame">0</span></span>
+        <span class="text-amber-700 font-bold" id="sim-time-display">Rep 1 | 50.00 ns (50–100 ns)</span>
+      </div>
+
+      <!-- 進度滑桿 -->
+      <div class="flex items-center space-x-2 w-full">
+        <input id="trajectory-slider" type="range" min="0" max="0" value="0" step="1" 
+               class="flex-1 h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer focus:outline-none" />
+      </div>
+
+      <div class="flex items-center justify-between w-full">
+        <button id="btn-loop-mode" class="px-2 py-1 rounded-lg text-[11px] sm:text-xs font-mono bg-slate-100 border border-slate-300 text-cyan-800 hover:bg-slate-200 transition flex items-center space-x-1">
+          <i data-lucide="repeat" class="w-3 h-3"></i>
+          <span id="loop-label">循環</span>
+        </button>
+
+        <div class="flex items-center space-x-1 sm:space-x-1.5">
+          <button id="btn-first-frame" class="hidden sm:inline-flex p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 hover:text-slate-950 transition" title="第一幀">
+            <i data-lucide="skip-back" class="w-4 h-4"></i>
+          </button>
+          <button id="btn-prev-frame" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 hover:text-slate-950 transition" title="上一幀">
+            <i data-lucide="step-back" class="w-4 h-4"></i>
+          </button>
+          <button id="btn-play" class="p-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold transition shadow-md active:scale-95 mx-1">
+            <i id="play-icon" data-lucide="play" class="w-4 h-4 fill-current"></i>
+          </button>
+          <button id="btn-next-frame" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 hover:text-slate-950 transition" title="下一幀">
+            <i data-lucide="step-forward" class="w-4 h-4"></i>
+          </button>
+          <button id="btn-last-frame" class="hidden sm:inline-flex p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 hover:text-slate-950 transition" title="最後一幀">
+            <i data-lucide="skip-forward" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="flex items-center space-x-1 sm:space-x-1.5">
+          <span id="active-speed-tag" class="text-[10px] font-mono px-1.5 sm:px-2 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800 font-bold">15 FPS</span>
+          <button id="btn-speed" class="px-1.5 sm:px-2 py-0.5 rounded-lg text-[10px] sm:text-[11px] font-mono bg-slate-100 border border-slate-300 text-slate-700 hover:text-cyan-800 transition" title="點擊切換速率">
+            <span>速度</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const AA_MAP = {
+      'ALA':'A','ARG':'R','ASN':'N','ASP':'D','CYS':'C','CYM':'C','CYX':'C',
+      'GLN':'Q','GLU':'E','GLY':'G','HIS':'H','HID':'H','HIE':'H','HIP':'H',
+      'ILE':'I','LEU':'L','LYS':'K','MET':'M','PHE':'F','PRO':'P','SER':'S',
+      'THR':'T','TRP':'W','TYR':'Y','VAL':'V'
+    };
+
+    const STANDARD_ANCHOR_W = 108;
+    const STANDARD_TARGET_K = 114;
+    const STANDARD_TARGET_DG = 82;
+    const STANDARD_TARGET_B81 = 81;
+
+    // 50–100 ns 窗口參數（三重複串接時每 500 幀為 1 條重複，每幀代表 0.1 ns）
+    const WINDOW_START_NS = 50.0;
+    const WINDOW_SPAN_NS = 50.0;
+    const FRAMES_PER_REPLICA = 500;
+
+    const MAJOR_GROOVE_ATOMS = {
+      'DA': ['N7', 'N6'], 'A': ['N7', 'N6'],
+      'DG': ['N7', 'O6'], 'G': ['N7', 'O6'],
+      'DT': ['O4', 'C7', 'C5M'], 'T': ['O4', 'C7', 'C5M'],
+      'DC': ['N4', 'C5'], 'C': ['N4', 'C5']
+    };
+
+    const appState = {
+      stageA: null, stageB: null,
+      compA: null, trajCompA: null, trajectoryA: null, totalFramesA: 1, currentFrameA: 0,
+      compB: null, trajCompB: null, trajectoryB: null, totalFramesB: 1,
+
+      isSplitMode: false,
+      syncCamera: true,
+      isSyncingCam: false,
+
+      // 預設開啟動態，但同時顯示全軌跡 NZ 空間點雲（停在任何幀或靜態檢視皆可看）
+      isPlaying: false,
+      fps: 15,
+      loopMode: 'loop',
+      direction: 1,
+
+      interpolateOn: true,
+      interpolateStep: 3,
+      focusTarget: 'overview',
+      showNzCloud: true,
+
+      // 視窗 A 追蹤狀態
+      deltaOffsetA: 0,
+      actualKResnoInPdbA: null,
+      actualDGResnoInPdbA: null,
+      actualB81ResnoInPdbA: null,
+      b81ResnameA: 'B81',
+      actualZnLigandResnosA: [],
+      dynamicPairsA: [],
+      dynamicPair81A: [],
+      znBondPairsA: [],
+      znMetricsA: null,
+      currentDistance: 2.8,
+      currentDistance81A: null,
+      nzCloudDataA: null,
+      nzCloudShapeCompA: null,
+
+      // 視窗 B 追蹤狀態
+      deltaOffsetB: 0,
+      actualKResnoInPdbB: null,
+      actualDGResnoInPdbB: null,
+      actualB81ResnoInPdbB: null,
+      b81ResnameB: 'B81',
+      actualZnLigandResnosB: [],
+      dynamicPairsB: [],
+      dynamicPair81B: [],
+      znBondPairsB: [],
+      znMetricsB: null,
+      currentDistanceB: 2.8,
+      currentDistance81B: null,
+      nzCloudDataB: null,
+      nzCloudShapeCompB: null,
+
+      dnaRungStubsA: [], ladderShapeCompA: null,
+      dnaRungStubsB: [], ladderShapeCompB: null,
+
+      transformMatrixB: new NGL.Matrix4(),
+      ssSchemeIds: null,
+
+      zincRepA: null, zincRepB: null,
+      licoriceRepA: null, licoriceRepB: null,
+      distRepA: null, distRepB: null,
+      distRep81A: null, distRep81B: null,
+      znDistRepA: null, znDistRepB: null,
+      labelShapeCompA: null, labelShapeCompB: null
+    };
+
+    lucide.createIcons();
+
+    const dom = {
+      viewportA: document.getElementById('viewport-a'),
+      viewportB: document.getElementById('viewport-b'),
+      badgeTitleA: document.getElementById('badge-title-a'),
+      badgeTitleB: document.getElementById('badge-title-b'),
+      hudBBadge: document.getElementById('hud-b-badge'),
+      hudBDistVal: document.getElementById('hud-b-dist-val'),
+      hudBBase81Label: document.getElementById('hud-b-base81-label'),
+      hudBDist81Val: document.getElementById('hud-b-dist81-val'),
+      hudBCloudStat: document.getElementById('hud-b-cloud-stat'),
+      hudBTauVal: document.getElementById('hud-b-tau-val'),
+
+      fileSelectorA: document.getElementById('file-selector-a'),
+      fileSelectorB: document.getElementById('file-selector-b'),
+      uploadPdbA: document.getElementById('upload-pdb-a'),
+      uploadPdbB: document.getElementById('upload-pdb-b'),
+      fileBoxB: document.getElementById('file-box-b'),
+
+      btnToggleSplit: document.getElementById('btn-toggle-split'),
+      splitStatus: document.getElementById('split-status'),
+      btnToggleSync: document.getElementById('btn-toggle-sync'),
+      syncStatus: document.getElementById('sync-status'),
+      btnToggleCloud: document.getElementById('btn-toggle-cloud'),
+      cloudStatus: document.getElementById('cloud-status'),
+      btnToggleInterpolate: document.getElementById('btn-toggle-interpolate'),
+      interpolateStatus: document.getElementById('interpolate-status'),
+
+      loadingOverlay: document.getElementById('loading-overlay'),
+      loadingText: document.getElementById('loading-text'),
+      bottomTimeline: document.getElementById('bottom-timeline'),
+      slider: document.getElementById('trajectory-slider'),
+      sliderCurr: document.getElementById('slider-curr-frame'),
+      sliderTotal: document.getElementById('slider-total-frame'),
+      simTimeDisplay: document.getElementById('sim-time-display'),
+      btnPlay: document.getElementById('btn-play'),
+      btnPrevFrame: document.getElementById('btn-prev-frame'),
+      btnNextFrame: document.getElementById('btn-next-frame'),
+      btnFirstFrame: document.getElementById('btn-first-frame'),
+      btnLastFrame: document.getElementById('btn-last-frame'),
+      btnLoopMode: document.getElementById('btn-loop-mode'),
+      loopLabel: document.getElementById('loop-label'),
+      btnSpeed: document.getElementById('btn-speed'),
+      activeSpeedTag: document.getElementById('active-speed-tag'),
+
+      btnResetView: document.getElementById('btn-reset-view'),
+      btnFocusPair: document.getElementById('btn-focus-pair'),
+      focusK114Text: document.getElementById('focus-k114-text'),
+      btnFocusZinc: document.getElementById('btn-focus-zinc'),
+      focusZincText: document.getElementById('focus-zinc-text'),
+
+      hudDistVal: document.getElementById('hud-distance-val'),
+      hudDistBar: document.getElementById('hud-dist-bar'),
+      hudStateBadge: document.getElementById('hud-state-badge'),
+      statusIndicatorDot: document.getElementById('status-indicator-dot'),
+      statusDot81: document.getElementById('status-dot-81'),
+      hudBase81Title: document.getElementById('hud-base81-title'),
+      hudState81Badge: document.getElementById('hud-state81-badge'),
+      hudBase81AtomHint: document.getElementById('hud-base81-atom-hint'),
+      hudDist81Val: document.getElementById('hud-distance81-val'),
+      hudDist81Bar: document.getElementById('hud-dist81-bar'),
+
+      hudCloudFrames: document.getElementById('hud-cloud-frames'),
+      hudCloudOcc: document.getElementById('hud-cloud-occ'),
+      hudCloudRmsf: document.getElementById('hud-cloud-rmsf'),
+
+      zincHudPanel: document.getElementById('zinc-hud-panel'),
+      znStatusDot: document.getElementById('zn-status-dot'),
+      znGeomBadge: document.getElementById('zn-geom-badge'),
+      hudTau4Val: document.getElementById('hud-tau4-val'),
+      hudTau4pVal: document.getElementById('hud-tau4p-val')
+    };
+
+    function showLoading(text) {
+      dom.loadingText.textContent = text;
+      dom.loadingOverlay.classList.remove('opacity-0', 'pointer-events-none');
+    }
+
+    function hideLoading() {
+      dom.loadingOverlay.classList.add('opacity-0', 'pointer-events-none');
+    }
+
+    function updateTimeDisplay(frameIdx, totalFrames) {
+      if (totalFrames >= 1000 && totalFrames % FRAMES_PER_REPLICA === 0) {
+        const repNum = Math.floor(frameIdx / FRAMES_PER_REPLICA) + 1;
+        const localFrame = frameIdx % FRAMES_PER_REPLICA;
+        const currNs = WINDOW_START_NS + (localFrame / (FRAMES_PER_REPLICA - 1)) * WINDOW_SPAN_NS;
+        dom.simTimeDisplay.textContent = `Rep ${repNum} | ${currNs.toFixed(2)} ns (50–100 ns)`;
+      } else {
+        const ratio = totalFrames > 1 ? frameIdx / (totalFrames - 1) : 0;
+        const currNs = WINDOW_START_NS + ratio * WINDOW_SPAN_NS;
+        dom.simTimeDisplay.textContent = `${currNs.toFixed(2)} ns / 100.00 ns (50ns區間)`;
+      }
+    }
+
+    function registerCustomColorSchemes() {
+      const makeSS = (helix, sheet, loop) => function () {
+        this.atomColor = function (atom) {
+          const ss = atom.sstruc;
+          if (ss === 'h' || ss === 'g' || ss === 'i') return helix;
+          if (ss === 'e' || ss === 'b') return sheet;
+          return loop;
+        };
+      };
+      appState.ssSchemeIds = {
+        pymol_ss: NGL.ColormakerRegistry.addScheme(makeSS(0xFF0000, 0xFFFF00, 0x00E000), 'pymol_ss')
+      };
+    }
+
+    function installArrowPatch() {
+      try {
+        const Cart = NGL.RepresentationRegistry.get('cartoon');
+        if (!Cart || Cart.prototype.__arrowPatched) return;
+        const origGetSpline = Cart.prototype.getSpline;
+        Cart.prototype.getSpline = function (polymer) {
+          const spline = origGetSpline.call(this, polymer);
+          const origSize = spline.getSubdividedSize;
+          spline.getSubdividedSize = function (params) {
+            const out = origSize.call(this, params);
+            if (!polymer.isProtein()) return out;
+            try {
+              const size = out.size, m = this.subdiv, n = polymer.residueCount;
+              const st = polymer.structure, rp = st.getResidueProxy();
+              const HEAD = 1.8;
+              let runStart = -1;
+              for (let r = 0; r <= n; r++) {
+                let isE = false;
+                if (r < n) { rp.index = polymer.residueIndexStart + r; isE = (rp.sstruc === 'e' || rp.sstruc === 'b'); }
+                if (isE) { if (runStart < 0) runStart = r; continue; }
+                if (runStart >= 0) {
+                  const b = r - 1;
+                  if (b - runStart >= 1) {
+                    const i0 = (b - 1) * m + Math.floor(m / 2);
+                    const i1 = Math.min(size.length - 1, b * m + Math.floor(m / 2));
+                    const S = size[b * m] * HEAD;
+                    const tipRef = (b + 1) * m < size.length ? size[Math.min(size.length - 1, (b + 1) * m)] : size[b * m] * 0.1;
+                    const tip = Math.min(tipRef, S * 0.3);
+                    for (let i = i0; i <= i1; i++) size[i] = S + (tip - S) * ((i - i0) / Math.max(1, i1 - i0));
+                  }
+                  runStart = -1;
+                }
+              }
+            } catch (e) {}
+            return out;
+          };
+          return spline;
+        };
+        Cart.prototype.__arrowPatched = true;
+      } catch (e) {}
+    }
+
+    function applySecondaryStructure(comp) {
+      if (!comp || !comp.structure) return;
+      try {
+        if (comp.structure.autoSecondaryStructure) {
+          comp.structure.autoSecondaryStructure();
+        }
+      } catch (e) {}
+    }
+
+    function calculateAngle(pA, pB, pC) {
+      const v1 = [pA.x - pB.x, pA.y - pB.y, pA.z - pB.z];
+      const v2 = [pC.x - pB.x, pC.y - pB.y, pC.z - pB.z];
+      const dot = v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2];
+      const norm1 = Math.hypot(v1[0], v1[1], v1[2]);
+      const norm2 = Math.hypot(v2[0], v2[1], v2[2]);
+      if (norm1 < 1e-4 || norm2 < 1e-4) return 0;
+      const cosTheta = Math.max(-1, Math.min(1, dot / (norm1 * norm2)));
+      return (Math.acos(cosTheta) * 180) / Math.PI;
+    }
+
+    function computeTetrahedralIndices(znPos, ligandPositions) {
+      if (!znPos || ligandPositions.length !== 4) return null;
+      const angles = [];
+      for (let i = 0; i < 4; i++) {
+        for (let j = i + 1; j < 4; j++) {
+          angles.push(calculateAngle(ligandPositions[i], znPos, ligandPositions[j]));
+        }
+      }
+      angles.sort((a, b) => b - a);
+      const alpha = angles[0];
+      const beta = angles[1];
+      const tau4 = (360.0 - (alpha + beta)) / 141.0;
+      const tau4p = ((beta - alpha) / (360.0 - 109.5)) + ((180.0 - beta) / (180.0 - 109.5));
+      return { tau4: Math.max(0, tau4), tau4p: Math.max(0, tau4p), alpha, beta };
+    }
+
+    function findDnaTargetResidues(dnaList) {
+      let res82 = null, res81 = null, name81 = 'B81';
+      const found82 = dnaList.find(d => d.resno === STANDARD_TARGET_DG);
+      if (found82) res82 = found82.resno;
+      else if (dnaList.length > 0) res82 = dnaList[0].resno;
+      else res82 = STANDARD_TARGET_DG;
+
+      const found81 = dnaList.find(d => d.resno === STANDARD_TARGET_B81) || dnaList.find(d => d.resno === (res82 - 1));
+      if (found81) {
+        res81 = found81.resno;
+        name81 = `${found81.resname.replace(/[35]$/, '')}${found81.resno}`;
+      } else {
+        res81 = STANDARD_TARGET_B81;
+        name81 = `B${STANDARD_TARGET_B81}`;
+      }
+      return { res82, res81, name81 };
+    }
+
+    function locateZincAtom(structure) {
+      let znAtom = null;
+      structure.eachResidue(r => {
+        if (znAtom) return;
+        const rn = (r.resname || '').trim().toUpperCase();
+        if (rn === 'ZN' || rn === 'ZN2' || rn.includes('ZN')) {
+          r.eachAtom(a => {
+            if (znAtom) return;
+            const el = (a.element || '').trim().toUpperCase();
+            const an = a.atomname.trim().toUpperCase();
+            if (el === 'ZN' || an.startsWith('ZN')) {
+              znAtom = { index: a.index, resno: r.resno, resname: rn, x: a.x, y: a.y, z: a.z };
+            }
+          });
+        }
+      });
+      if (!znAtom) {
+        structure.eachAtom(a => {
+          if (znAtom) return;
+          const el = (a.element || '').trim().toUpperCase();
+          const an = a.atomname.trim().toUpperCase();
+          if (el === 'ZN' || an === 'ZN' || an === 'ZN2') {
+            znAtom = { index: a.index, resno: a.resno, resname: (a.resname || 'ZN').trim().toUpperCase(), x: a.x, y: a.y, z: a.z };
+          }
+        });
+      }
+      return znAtom;
+    }
+
+    function analyzeStructureCommon(structure) {
+      const nucleicResList = [];
+      const protResList = [];
+
+      structure.eachResidue(r => {
+        const rn = (r.resname || '').trim().toUpperCase();
+        if (r.isProtein()) {
+          protResList.push({ resno: r.resno, code: AA_MAP[rn] || 'X', resname: rn });
+        } else {
+          const isDna = r.isNucleic() || /^(D[ATCG][35]?|[ATCG][35]?)$/.test(rn);
+          if (isDna) {
+            let backboneAtom = null, baseRing = null;
+            r.eachAtom(a => {
+              const aname = a.atomname.trim();
+              if (aname === "P") backboneAtom = a.index;
+              if (!backboneAtom && (aname === "C4'" || aname === "C3'" || aname === "C1'")) backboneAtom = a.index;
+              if (aname === "N1" || aname === "N3" || aname === "C4") { if (!baseRing || aname === "N1" || aname === "N3") baseRing = a.index; }
+            });
+            if (!backboneAtom) r.eachAtom(a => { if (!backboneAtom) backboneAtom = a.index; });
+            if (!baseRing) baseRing = backboneAtom;
+            nucleicResList.push({ c1Index: backboneAtom, ringIndex: baseRing, resname: rn, resno: r.resno });
+          }
+        }
+      });
+
+      const seqStr = protResList.map(x => x.code).join('');
+      const motifIdx = seqStr.indexOf('WRKYGQK');
+      let deltaOffset = 0;
+      if (motifIdx !== -1) {
+        deltaOffset = STANDARD_ANCHOR_W - protResList[motifIdx].resno;
+      } else {
+        const sampleW = protResList.find(r => r.code === 'W');
+        if (sampleW) deltaOffset = STANDARD_ANCHOR_W - sampleW.resno;
+      }
+
+      const actualKResno = STANDARD_TARGET_K - deltaOffset;
+      const znAtom = locateZincAtom(structure);
+
+      let znLigands = [];
+      if (znAtom) {
+        const nearby = [];
+        structure.eachResidue(r => {
+          if (!r.isProtein()) return;
+          const rn = (r.resname || '').trim().toUpperCase();
+          const code = AA_MAP[rn] || 'X';
+          if (code !== 'C' && code !== 'H') return;
+          const targets = code === 'C' ? ['SG'] : ['NE2', 'ND1'];
+          let minD = Infinity;
+          r.eachAtom(a => {
+            if (targets.includes(a.atomname.trim().toUpperCase())) {
+              const d = Math.hypot(a.x - znAtom.x, a.y - znAtom.y, a.z - znAtom.z);
+              if (d < minD) minD = d;
+            }
+          });
+          if (minD < 3.6) {
+            nearby.push({ resno: r.resno, code, dist: minD });
+          }
+        });
+
+        nearby.sort((a, b) => a.resno - b.resno);
+        const slotKeys = ['zn1', 'zn2', 'zn3', 'zn4'];
+        znLigands = nearby.slice(0, 4).map((item, idx) => {
+          const stdNum = item.resno + deltaOffset;
+          return {
+            key: slotKeys[idx],
+            resno: item.resno,
+            stdResno: stdNum,
+            code: item.code,
+            label: `${item.code}${stdNum}`,
+            targetAtoms: item.code === 'C' ? ['SG'] : ['NE2', 'ND1']
+          };
+        });
+      }
+
+      const targets = findDnaTargetResidues(nucleicResList);
+      const rungs = nucleicResList.map(item => ({ anchor: item.c1Index, target: item.ringIndex, resname: item.resname, resno: item.resno }));
+
+      return {
+        deltaOffset,
+        actualKResno,
+        znLigands,
+        actualDGResno: targets.res82,
+        actualB81Resno: targets.res81,
+        b81Resname: targets.name81,
+        rungs
+      };
+    }
+
+    function analyzeStructureForStageA(structure) {
+      const info = analyzeStructureCommon(structure);
+      appState.deltaOffsetA = info.deltaOffset;
+      appState.actualKResnoInPdbA = info.actualKResno;
+      appState.actualZnLigandResnosA = info.znLigands;
+      appState.actualDGResnoInPdbA = info.actualDGResno;
+      appState.actualB81ResnoInPdbA = info.actualB81Resno;
+      appState.b81ResnameA = info.b81Resname;
+      dom.hudBase81Title.textContent = `K114 - ${info.b81Resname}`;
+      appState.dnaRungStubsA = info.rungs;
+    }
+
+    function analyzeStructureForStageB(structure) {
+      const info = analyzeStructureCommon(structure);
+      appState.deltaOffsetB = info.deltaOffset;
+      appState.actualKResnoInPdbB = info.actualKResno;
+      appState.actualZnLigandResnosB = info.znLigands;
+      appState.actualDGResnoInPdbB = info.actualDGResno;
+      appState.actualB81ResnoInPdbB = info.actualB81Resno;
+      appState.b81ResnameB = info.b81Resname;
+      dom.hudBBase81Label.textContent = `${info.b81Resname}:`;
+      appState.dnaRungStubsB = info.rungs;
+    }
+
+    // 從多幀軌跡提取全幀 K114(NZ) 座標並建立雙色空間機率點雲（選項 2）
+    function extractNzCloudFromTrajectory(comp, trajectory, kResno, dgResno) {
+      if (!comp || !trajectory || !kResno || !dgResno) return null;
+      const st = comp.structure;
+      const frames = trajectory.frames;
+      if (!frames || frames.length === 0) return null;
+
+      let nzIdx = -1, ceIdx = -1, hzIndices = [], o6Idx = -1;
+      st.eachResidue(r => {
+        const rn = (r.resname || '').trim().toUpperCase();
+        if (r.resno === kResno && (r.isProtein() || rn === 'LYS')) {
+          r.eachAtom(a => {
+            const an = a.atomname.trim();
+            if (an === 'NZ') nzIdx = a.index;
+            else if (an === 'CE') ceIdx = a.index;
+            else if (an.startsWith('HZ')) hzIndices.push(a.index);
+          });
+        }
+        if (r.resno === dgResno) {
+          r.eachAtom(a => {
+            if (a.atomname.trim() === 'O6') o6Idx = a.index;
+          });
+        }
+      });
+
+      if (nzIdx === -1 || o6Idx === -1) return null;
+
+      const points = [];
+      let lockedCount = 0;
+      let sumX = 0, sumY = 0, sumZ = 0;
+
+      // 若總幀數超過 1500 幀，自動均勻取樣最多 1500 個點保持高幀率渲染
+      const step = Math.max(1, Math.floor(frames.length / 1500));
+      let sampledTotal = 0;
+
+      for (let f = 0; f < frames.length; f += step) {
+        const coords = frames[f];
+        if (!coords) continue;
+
+        const nx = coords[nzIdx * 3], ny = coords[nzIdx * 3 + 1], nz = coords[nzIdx * 3 + 2];
+        const ox = coords[o6Idx * 3], oy = coords[o6Idx * 3 + 1], oz = coords[o6Idx * 3 + 2];
+        const dist = Math.hypot(nx - ox, ny - oy, nz - oz);
+
+        let angleValid = true;
+        if (hzIndices.length > 0) {
+          let maxAngle = 0;
+          for (let h = 0; h < hzIndices.length; h++) {
+            const hi = hzIndices[h];
+            const ang = calculateAngle(
+              { x: nx, y: ny, z: nz },
+              { x: coords[hi * 3], y: coords[hi * 3 + 1], z: coords[hi * 3 + 2] },
+              { x: ox, y: oy, z: oz }
+            );
+            if (ang > maxAngle) maxAngle = ang;
+          }
+          angleValid = (maxAngle >= 120.0);
+        } else if (ceIdx !== -1) {
+          angleValid = (calculateAngle(
+            { x: coords[ceIdx * 3], y: coords[ceIdx * 3 + 1], z: coords[ceIdx * 3 + 2] },
+            { x: nx, y: ny, z: nz },
+            { x: ox, y: oy, z: oz }
+          ) >= 90.0);
+        }
+
+        const isBonded = (dist <= 3.5) && angleValid;
+        if (isBonded) lockedCount++;
+        sampledTotal++;
+
+        sumX += nx; sumY += ny; sumZ += nz;
+        points.push({ x: nx, y: ny, z: nz, isBonded });
+      }
+
+      if (sampledTotal === 0) return null;
+
+      // 計算 NZ 空間平均位置與 3D 空間擴散半徑 (RMSF)
+      const meanX = sumX / sampledTotal;
+      const meanY = sumY / sampledTotal;
+      const meanZ = sumZ / sampledTotal;
+      let sqSum = 0;
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        sqSum += (p.x - meanX) ** 2 + (p.y - meanY) ** 2 + (p.z - meanZ) ** 2;
+      }
+      const rmsf = Math.sqrt(sqSum / sampledTotal);
+      const occupancyPct = (lockedCount / sampledTotal) * 100;
+
+      return {
+        points,
+        totalFrames: frames.length,
+        sampledTotal,
+        occupancyPct,
+        rmsf,
+        centroid: [meanX, meanY, meanZ]
+      };
+    }
+
+    function renderNzCloudA() {
+      if (appState.nzCloudShapeCompA) {
+        appState.stageA.removeComponent(appState.nzCloudShapeCompA);
+        appState.nzCloudShapeCompA = null;
+      }
+      const data = appState.nzCloudDataA;
+      if (!data) {
+        dom.hudCloudFrames.textContent = '單幀無點雲';
+        dom.hudCloudOcc.textContent = '-- %';
+        dom.hudCloudRmsf.textContent = '-- Å';
+        return;
+      }
+
+      dom.hudCloudFrames.textContent = `${data.totalFrames} 幀`;
+      dom.hudCloudOcc.textContent = `${data.occupancyPct.toFixed(1)} %`;
+      dom.hudCloudRmsf.textContent = `${data.rmsf.toFixed(2)} Å`;
+
+      if (!appState.showNzCloud || data.points.length === 0) return;
+
+      const shape = new NGL.Shape("nz_cloud_a");
+      const dotRadius = (appState.focusTarget === 'k114') ? 0.13 : 0.18;
+      // 翠綠色代表氫鍵鎖定，珊瑚紅代表對位偏離/斷裂
+      const colorLocked = [0.06, 0.73, 0.51];
+      const colorBroken = [0.96, 0.25, 0.37];
+
+      for (let i = 0; i < data.points.length; i++) {
+        const p = data.points[i];
+        shape.addSphere([p.x, p.y, p.z], p.isBonded ? colorLocked : colorBroken, dotRadius);
+      }
+
+      const shapeComp = appState.stageA.addComponentFromObject(shape);
+      shapeComp.addRepresentation("buffer", {
+        opacity: (appState.focusTarget === 'zinc') ? 0.12 : 0.55,
+        sphereDetail: 1
+      });
+      appState.nzCloudShapeCompA = shapeComp;
+    }
+
+    function renderNzCloudB() {
+      if (appState.nzCloudShapeCompB) {
+        appState.stageB.removeComponent(appState.nzCloudShapeCompB);
+        appState.nzCloudShapeCompB = null;
+      }
+      const data = appState.nzCloudDataB;
+      if (!data) {
+        dom.hudBCloudStat.textContent = '--% / --Å';
+        return;
+      }
+
+      dom.hudBCloudStat.textContent = `${data.occupancyPct.toFixed(1)}% / ${data.rmsf.toFixed(2)}Å`;
+
+      if (!appState.showNzCloud || data.points.length === 0) return;
+
+      const shape = new NGL.Shape("nz_cloud_b");
+      const dotRadius = (appState.focusTarget === 'k114') ? 0.13 : 0.18;
+      const colorLocked = [0.06, 0.73, 0.51];
+      const colorBroken = [0.96, 0.25, 0.37];
+
+      for (let i = 0; i < data.points.length; i++) {
+        const p = data.points[i];
+        shape.addSphere([p.x, p.y, p.z], p.isBonded ? colorLocked : colorBroken, dotRadius);
+      }
+
+      const shapeComp = appState.stageB.addComponentFromObject(shape);
+      shapeComp.addRepresentation("buffer", {
+        opacity: (appState.focusTarget === 'zinc') ? 0.12 : 0.55,
+        sphereDetail: 1
+      });
+      if (appState.transformMatrixB) {
+        shapeComp.setTransform(appState.transformMatrixB);
+      }
+      appState.nzCloudShapeCompB = shapeComp;
+    }
+
+    function evaluateMajorGrooveContact(nzAtom, baseResidueProxy) {
+      if (!nzAtom || !baseResidueProxy) return null;
+      const rnClean = (baseResidueProxy.resname || '').trim().toUpperCase().replace(/[35]$/, '');
+      const allowedAtoms = MAJOR_GROOVE_ATOMS[rnClean] || ['N7', 'O6', 'N6', 'O4', 'C7', 'C5M', 'N4', 'C5'];
+
+      let closestAtom = null;
+      let minDist = Infinity;
+
+      baseResidueProxy.eachAtom(a => {
+        const an = a.atomname.trim();
+        if (allowedAtoms.includes(an)) {
+          const d = Math.hypot(nzAtom.x - a.x, nzAtom.y - a.y, nzAtom.z - a.z);
+          if (d < minDist) {
+            minDist = d;
+            closestAtom = { index: a.index, name: an, x: a.x, y: a.y, z: a.z };
+          }
+        }
+      });
+
+      if (!closestAtom) return null;
+      return { atom: closestAtom, dist: minDist, resname: rnClean };
+    }
+
+    function evaluateZincCoordination(structure, znLigandConfigs) {
+      if (!structure || !znLigandConfigs || znLigandConfigs.length === 0) return null;
+      const znAtom = locateZincAtom(structure);
+      if (!znAtom) return null;
+
+      const ligandResMap = new Map();
+      znLigandConfigs.forEach(cfg => ligandResMap.set(cfg.resno, cfg));
+      const foundLigandAtoms = new Map();
+
+      structure.eachResidue(r => {
+        if (r.isProtein() && ligandResMap.has(r.resno)) {
+          const cfg = ligandResMap.get(r.resno);
+          const candidates = [];
+          r.eachAtom(a => {
+            const an = a.atomname.trim().toUpperCase();
+            if (cfg.targetAtoms.includes(an)) {
+              candidates.push({ index: a.index, name: an, x: a.x, y: a.y, z: a.z });
+            }
+          });
+          if (candidates.length > 0) {
+            foundLigandAtoms.set(cfg.key, { cfg, candidates });
+          }
+        }
+      });
+
+      const bondPairs = [];
+      const ligandCoords = [];
+
+      znLigandConfigs.forEach(cfg => {
+        const entry = foundLigandAtoms.get(cfg.key);
+        if (!entry) return;
+
+        let bestAtom = entry.candidates[0];
+        let bestDist = Math.hypot(znAtom.x - bestAtom.x, znAtom.y - bestAtom.y, znAtom.z - bestAtom.z);
+        for (let i = 1; i < entry.candidates.length; i++) {
+          const c = entry.candidates[i];
+          const d = Math.hypot(znAtom.x - c.x, znAtom.y - c.y, znAtom.z - c.z);
+          if (d < bestDist) {
+            bestDist = d;
+            bestAtom = c;
+          }
+        }
+
+        bondPairs.push({
+          key: cfg.key,
+          label: cfg.label,
+          atomName: bestAtom.name,
+          znIdx: znAtom.index,
+          ligIdx: bestAtom.index,
+          dist: bestDist
+        });
+        ligandCoords.push(bestAtom);
+      });
+
+      const tauMetrics = computeTetrahedralIndices(znAtom, ligandCoords);
+      return { znAtom, bondPairs, tauMetrics };
+    }
+
+    function updateZincHUD_A(znEval) {
+      const slotKeys = ['zn1', 'zn2', 'zn3', 'zn4'];
+      if (!znEval) {
+        dom.hudTau4Val.textContent = '--';
+        dom.hudTau4pVal.textContent = '--';
+        slotKeys.forEach((_, idx) => {
+          const el = document.getElementById(`zn-bond-${idx}`);
+          if (el) el.textContent = '-- Å';
+        });
+        dom.znGeomBadge.textContent = '無 Zn 數據';
+        return;
+      }
+
+      const bondMap = new Map(znEval.bondPairs.map(b => [b.key, b]));
+      slotKeys.forEach((k, idx) => {
+        const labelEl = document.getElementById(`zn-label-${idx}`);
+        const valEl = document.getElementById(`zn-bond-${idx}`);
+        const item = bondMap.get(k);
+        if (!item || !labelEl || !valEl) {
+          if (valEl) valEl.textContent = '-- Å';
+          return;
+        }
+        const isHistidine = item.label.startsWith('H');
+        labelEl.textContent = `${item.label}(${item.atomName})`;
+        labelEl.className = isHistidine ? 'text-sky-800 font-semibold' : 'text-amber-800 font-semibold';
+        valEl.textContent = `${item.dist.toFixed(2)} Å`;
+        const warnLimit = isHistidine ? 2.30 : 2.55;
+        valEl.className = (item.dist > warnLimit) ? 'font-bold text-rose-700' : 'font-bold text-emerald-700';
+      });
+
+      if (znEval.tauMetrics) {
+        const { tau4, tau4p } = znEval.tauMetrics;
+        dom.hudTau4Val.textContent = tau4.toFixed(3);
+        dom.hudTau4pVal.textContent = tau4p.toFixed(3);
+
+        if (tau4 >= 0.85) {
+          dom.znStatusDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0';
+          dom.znGeomBadge.textContent = '理想四面體';
+          dom.znGeomBadge.className = 'text-[8px] sm:text-[9px] font-mono px-1.5 py-0.5 rounded font-bold bg-emerald-50 border border-emerald-300 text-emerald-800';
+        } else if (tau4 >= 0.70) {
+          dom.znStatusDot.className = 'w-2 h-2 rounded-full bg-amber-500 shrink-0';
+          dom.znGeomBadge.textContent = '輕微扭曲';
+          dom.znGeomBadge.className = 'text-[8px] sm:text-[9px] font-mono px-1.5 py-0.5 rounded font-bold bg-amber-50 border border-amber-300 text-amber-800';
+        } else {
+          dom.znStatusDot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
+          dom.znGeomBadge.textContent = '明顯畸變';
+          dom.znGeomBadge.className = 'text-[8px] sm:text-[9px] font-mono px-1.5 py-0.5 rounded font-bold bg-rose-50 border border-rose-300 text-rose-800';
+        }
+      }
+    }
+
+    function updateZincHUD_B(znEvalB) {
+      const slotKeys = ['zn1', 'zn2', 'zn3', 'zn4'];
+      if (!znEvalB) {
+        dom.hudBTauVal.textContent = '-- / --';
+        slotKeys.forEach((_, idx) => {
+          const valEl = document.getElementById(`hud-b-zn-val-${idx}`);
+          if (valEl) valEl.textContent = '--';
+        });
+        return;
+      }
+      if (znEvalB.tauMetrics) {
+        dom.hudBTauVal.textContent = `${znEvalB.tauMetrics.tau4.toFixed(2)} / ${znEvalB.tauMetrics.tau4p.toFixed(2)}`;
+      } else {
+        dom.hudBTauVal.textContent = '-- / --';
+      }
+      const bMap = new Map(znEvalB.bondPairs.map(b => [b.key, b]));
+      slotKeys.forEach((k, idx) => {
+        const lblEl = document.getElementById(`hud-b-zn-label-${idx}`);
+        const valEl = document.getElementById(`hud-b-zn-val-${idx}`);
+        const item = bMap.get(k);
+        if (item && lblEl && valEl) {
+          lblEl.textContent = item.label;
+          valEl.textContent = `${item.dist.toFixed(2)}Å`;
+        } else if (valEl) {
+          valEl.textContent = '--';
+        }
+      });
+    }
+
+    function updateDynamicInteractionsAndHUD(structureA, structureB) {
+      const DIST_CUTOFF = 3.5;
+
+      if (structureA && appState.actualKResnoInPdbA) {
+        appState.dynamicPairsA = [];
+        appState.dynamicPair81A = [];
+        let nzAtom = null, ceAtom = null, hzAtoms = [];
+        let targetO6 = null;
+        let base81Contact = null;
+
+        structureA.eachResidue(r => {
+          const rn = (r.resname || '').trim().toUpperCase();
+          if (r.resno === appState.actualKResnoInPdbA && (r.isProtein() || rn === 'LYS')) {
+            r.eachAtom(a => {
+              const an = a.atomname.trim();
+              if (an === 'NZ') nzAtom = { index: a.index, x: a.x, y: a.y, z: a.z };
+              else if (an === 'CE') ceAtom = { index: a.index, x: a.x, y: a.y, z: a.z };
+              else if (an.startsWith('HZ')) hzAtoms.push({ index: a.index, x: a.x, y: a.y, z: a.z });
+            });
+          }
+          if (r.resno === appState.actualDGResnoInPdbA) {
+            r.eachAtom(a => {
+              const an = a.atomname.trim();
+              if (an === 'O6') targetO6 = { index: a.index, x: a.x, y: a.y, z: a.z };
+            });
+          }
+        });
+
+        if (nzAtom && targetO6) {
+          const dist = Math.hypot(nzAtom.x - targetO6.x, nzAtom.y - targetO6.y, nzAtom.z - targetO6.z);
+          appState.currentDistance = dist;
+
+          let angleValid = true;
+          if (hzAtoms.length > 0) {
+            let maxAngle = 0;
+            hzAtoms.forEach(h => {
+              const ang = calculateAngle(nzAtom, h, targetO6);
+              if (ang > maxAngle) maxAngle = ang;
+            });
+            angleValid = (maxAngle >= 120.0);
+          } else if (ceAtom) {
+            angleValid = (calculateAngle(ceAtom, nzAtom, targetO6) >= 90.0);
+          }
+
+          const isBondFormed = (dist <= DIST_CUTOFF) && angleValid;
+          if (isBondFormed) appState.dynamicPairsA.push([nzAtom.index, targetO6.index]);
+
+          dom.hudDistVal.textContent = `${dist.toFixed(2)} Å`;
+          const pct = Math.min(100, Math.max(0, ((dist - 2.0) / 3.0) * 100));
+          dom.hudDistBar.style.width = `${pct}%`;
+
+          if (isBondFormed) {
+            dom.statusIndicatorDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0';
+            if (dist <= 3.2) {
+              dom.hudDistVal.className = 'text-xs sm:text-sm font-mono font-bold text-emerald-700';
+              dom.hudDistBar.className = 'h-full bg-emerald-500 transition-all duration-150';
+              dom.hudStateBadge.textContent = '氫鍵鎖定';
+              dom.hudStateBadge.className = 'text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-emerald-50 border border-emerald-300 text-emerald-800';
+            } else {
+              dom.hudDistVal.className = 'text-xs sm:text-sm font-mono font-bold text-amber-700';
+              dom.hudDistBar.className = 'h-full bg-amber-500 transition-all duration-150';
+              dom.hudStateBadge.textContent = '接近邊界';
+              dom.hudStateBadge.className = 'text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-amber-50 border border-amber-300 text-amber-800';
+            }
+          } else {
+            dom.statusIndicatorDot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
+            dom.hudDistVal.className = 'text-xs sm:text-sm font-mono font-bold text-rose-700';
+            dom.hudDistBar.className = 'h-full bg-rose-500 transition-all duration-150';
+            dom.hudStateBadge.className = 'text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-rose-50 border border-rose-300 text-rose-800';
+            dom.hudStateBadge.textContent = (dist > DIST_CUTOFF) ? '鍵長斷開' : '角度不符';
+          }
+        }
+
+        if (nzAtom && appState.actualB81ResnoInPdbA) {
+          structureA.eachResidue(r => {
+            if (r.resno === appState.actualB81ResnoInPdbA && !r.isProtein()) {
+              base81Contact = evaluateMajorGrooveContact(nzAtom, r);
+            }
+          });
+
+          if (base81Contact) {
+            const d81 = base81Contact.dist;
+            appState.currentDistance81A = d81;
+            appState.dynamicPair81A.push([nzAtom.index, base81Contact.atom.index]);
+
+            dom.hudDist81Val.textContent = `${d81.toFixed(2)} Å`;
+            dom.hudBase81AtomHint.textContent = `目標原子 (${base81Contact.atom.name}):`;
+            const pct81 = Math.min(100, Math.max(0, ((d81 - 2.0) / 3.0) * 100));
+            dom.hudDist81Bar.style.width = `${pct81}%`;
+
+            if (d81 <= 3.5) {
+              dom.statusDot81.className = 'w-2 h-2 rounded-full bg-sky-500 animate-pulse shrink-0';
+              dom.hudDist81Val.className = 'text-xs sm:text-sm font-mono font-bold text-sky-700';
+              dom.hudDist81Bar.className = 'h-full bg-sky-500 transition-all duration-150';
+              dom.hudState81Badge.textContent = '緊密接觸';
+              dom.hudState81Badge.className = 'text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-sky-50 border border-sky-300 text-sky-800';
+            } else if (d81 <= 4.5) {
+              dom.statusDot81.className = 'w-2 h-2 rounded-full bg-indigo-500 shrink-0';
+              dom.hudDist81Val.textContent = 'text-xs sm:text-sm font-mono font-bold text-indigo-700';
+              dom.hudDist81Bar.className = 'h-full bg-indigo-500 transition-all duration-150';
+              dom.hudState81Badge.textContent = '中距靠攏';
+              dom.hudState81Badge.className = 'text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-indigo-50 border border-indigo-300 text-indigo-800';
+            } else {
+              dom.statusDot81.className = 'w-2 h-2 rounded-full bg-slate-400 shrink-0';
+              dom.hudDist81Val.className = 'text-xs sm:text-sm font-mono font-bold text-slate-600';
+              dom.hudDist81Bar.className = 'h-full bg-slate-400 transition-all duration-150';
+              dom.hudState81Badge.textContent = '遠離狀態';
+              dom.hudState81Badge.className = 'text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-slate-100 border border-slate-300 text-slate-600';
+            }
+          }
+        }
+
+        const znEvalA = evaluateZincCoordination(structureA, appState.actualZnLigandResnosA);
+        appState.znBondPairsA = znEvalA ? znEvalA.bondPairs : [];
+        appState.znMetricsA = znEvalA ? znEvalA.tauMetrics : null;
+        updateZincHUD_A(znEvalA);
+      }
+
+      const targetStructB = structureB || (appState.compB ? appState.compB.structure : null);
+      if (targetStructB && appState.actualKResnoInPdbB) {
+        appState.dynamicPairsB = [];
+        appState.dynamicPair81B = [];
+        let nzB = null, ceB = null, hzB = [];
+        let targetO6B = null;
+        let base81ContactB = null;
+
+        targetStructB.eachResidue(r => {
+          const rn = (r.resname || '').trim().toUpperCase();
+          if (r.resno === appState.actualKResnoInPdbB && (r.isProtein() || rn === 'LYS')) {
+            r.eachAtom(a => {
+              const an = a.atomname.trim();
+              if (an === 'NZ') nzB = { index: a.index, x: a.x, y: a.y, z: a.z };
+              else if (an === 'CE') ceB = { index: a.index, x: a.x, y: a.y, z: a.z };
+              else if (an.startsWith('HZ')) hzB.push({ index: a.index, x: a.x, y: a.y, z: a.z });
+            });
+          }
+          if (r.resno === appState.actualDGResnoInPdbB) {
+            r.eachAtom(a => {
+              const an = a.atomname.trim();
+              if (an === 'O6') targetO6B = { index: a.index, x: a.x, y: a.y, z: a.z };
+            });
+          }
+        });
+
+        if (nzB && targetO6B) {
+          const distB = Math.hypot(nzB.x - targetO6B.x, nzB.y - targetO6B.y, nzB.z - targetO6B.z);
+          appState.currentDistanceB = distB;
+
+          let angleValidB = true;
+          if (hzB.length > 0) {
+            let maxAngle = 0;
+            hzB.forEach(h => {
+              const ang = calculateAngle(nzB, h, targetO6B);
+              if (ang > maxAngle) maxAngle = ang;
+            });
+            angleValidB = (maxAngle >= 120.0);
+          } else if (ceB) {
+            angleValidB = (calculateAngle(ceB, nzB, targetO6B) >= 90.0);
+          }
+
+          const isBondFormedB = (distB <= DIST_CUTOFF) && angleValidB;
+          if (isBondFormedB) appState.dynamicPairsB.push([nzB.index, targetO6B.index]);
+          dom.hudBDistVal.textContent = isBondFormedB ? `${distB.toFixed(2)} Å` : `${distB.toFixed(2)} Å (斷)`;
+          dom.hudBDistVal.className = isBondFormedB ? 'text-emerald-700' : 'text-rose-700';
+        }
+
+        if (nzB && appState.actualB81ResnoInPdbB) {
+          targetStructB.eachResidue(r => {
+            if (r.resno === appState.actualB81ResnoInPdbB && !r.isProtein()) {
+              base81ContactB = evaluateMajorGrooveContact(nzB, r);
+            }
+          });
+
+          if (base81ContactB) {
+            appState.currentDistance81B = base81ContactB.dist;
+            appState.dynamicPair81B.push([nzB.index, base81ContactB.atom.index]);
+            dom.hudBDist81Val.textContent = `${base81ContactB.dist.toFixed(2)} Å`;
+          }
+        }
+
+        const znEvalB = evaluateZincCoordination(targetStructB, appState.actualZnLigandResnosB);
+        appState.znBondPairsB = znEvalB ? znEvalB.bondPairs : [];
+        appState.znMetricsB = znEvalB ? znEvalB.tauMetrics : null;
+        updateZincHUD_B(znEvalB);
+      }
+
+      updateDistanceRepresentations();
+    }
+
+    function updateDistanceRepresentations() {
+      if (appState.compA) {
+        if (appState.distRepA) { appState.compA.removeRepresentation(appState.distRepA); appState.distRepA = null; }
+        if (appState.distRep81A) { appState.compA.removeRepresentation(appState.distRep81A); appState.distRep81A = null; }
+        if (appState.znDistRepA) { appState.compA.removeRepresentation(appState.znDistRepA); appState.znDistRepA = null; }
+      }
+      if (appState.compB) {
+        if (appState.distRepB) { appState.compB.removeRepresentation(appState.distRepB); appState.distRepB = null; }
+        if (appState.distRep81B) { appState.compB.removeRepresentation(appState.distRep81B); appState.distRep81B = null; }
+        if (appState.znDistRepB) { appState.compB.removeRepresentation(appState.znDistRepB); appState.znDistRepB = null; }
+      }
+
+      if (appState.focusTarget === 'overview') return;
+
+      if (appState.focusTarget === 'k114') {
+        if (appState.compA) {
+          if (appState.dynamicPairsA.length > 0) {
+            const lineColor = appState.currentDistance > 3.2 ? '#d97706' : '#16a34a';
+            appState.distRepA = appState.compA.addRepresentation('distance', {
+              atomPair: appState.dynamicPairsA, color: lineColor, radius: 0.05, dashLength: 0.22,
+              labelUnit: 'angstrom', labelSize: 1.3, labelColor: '#065f46', labelBackground: false
+            });
+          }
+          if (appState.dynamicPair81A.length > 0) {
+            appState.distRep81A = appState.compA.addRepresentation('distance', {
+              atomPair: appState.dynamicPair81A, color: '#0284c7', radius: 0.04, dashLength: 0.16,
+              labelUnit: 'angstrom', labelSize: 1.25, labelColor: '#0369a1', labelBackground: false
+            });
+          }
+        }
+        if (appState.compB) {
+          if (appState.dynamicPairsB.length > 0) {
+            const lineColorB = appState.currentDistanceB > 3.2 ? '#d97706' : '#16a34a';
+            appState.distRepB = appState.compB.addRepresentation('distance', {
+              atomPair: appState.dynamicPairsB, color: lineColorB, radius: 0.05, dashLength: 0.22,
+              labelUnit: 'angstrom', labelSize: 1.3, labelColor: '#065f46', labelBackground: false
+            });
+          }
+          if (appState.dynamicPair81B.length > 0) {
+            appState.distRep81B = appState.compB.addRepresentation('distance', {
+              atomPair: appState.dynamicPair81B, color: '#0284c7', radius: 0.04, dashLength: 0.16,
+              labelUnit: 'angstrom', labelSize: 1.25, labelColor: '#0369a1', labelBackground: false
+            });
+          }
+        }
+      } else if (appState.focusTarget === 'zinc') {
+        if (appState.compA && appState.znBondPairsA.length > 0) {
+          const pairs = appState.znBondPairsA.map(b => [b.znIdx, b.ligIdx]);
+          appState.znDistRepA = appState.compA.addRepresentation('distance', {
+            atomPair: pairs, color: '#d97706', radius: 0.05, dashLength: 0.16,
+            labelUnit: 'angstrom', labelSize: 1.35, labelColor: '#92400e', labelBackground: false
+          });
+        }
+        if (appState.compB && appState.znBondPairsB.length > 0) {
+          const pairsB = appState.znBondPairsB.map(b => [b.znIdx, b.ligIdx]);
+          appState.znDistRepB = appState.compB.addRepresentation('distance', {
+            atomPair: pairsB, color: '#d97706', radius: 0.05, dashLength: 0.16,
+            labelUnit: 'angstrom', labelSize: 1.35, labelColor: '#92400e', labelBackground: false
+          });
+        }
+      }
+    }
+
+    function buildFocusLabels(stage, comp, isPanelA, transformMatrix) {
+      if (!comp || appState.focusTarget === 'overview') return null;
+
+      const st = comp.structure;
+      const shape = new NGL.Shape(isPanelA ? "clean_labels_a" : "clean_labels_b");
+      let hasLabel = false;
+
+      if (appState.focusTarget === 'k114') {
+        const kResno = isPanelA ? appState.actualKResnoInPdbA : appState.actualKResnoInPdbB;
+        const dgResno = isPanelA ? appState.actualDGResnoInPdbA : appState.actualDGResnoInPdbB;
+        const b81Resno = isPanelA ? appState.actualB81ResnoInPdbA : appState.actualB81ResnoInPdbB;
+        const b81Name = isPanelA ? appState.b81ResnameA : appState.b81ResnameB;
+
+        let posK = null, posDG82 = null, posB81 = null;
+        st.eachResidue(r => {
+          const rn = (r.resname || '').trim().toUpperCase();
+          if (r.resno === kResno && (r.isProtein() || rn === 'LYS')) {
+            r.eachAtom(a => { if (a.atomname.trim() === 'NZ') posK = [a.x, a.y + 0.85, a.z]; });
+          }
+          if (r.resno === dgResno) {
+            r.eachAtom(a => { if (a.atomname.trim() === 'O6') posDG82 = [a.x, a.y + 0.85, a.z]; });
+          }
+          if (r.resno === b81Resno && !r.isProtein()) {
+            r.eachAtom(a => {
+              const an = a.atomname.trim();
+              if (!posB81 && ['N7', 'O6', 'N6', 'O4', 'N4', 'C5'].includes(an)) {
+                posB81 = [a.x, a.y + 0.85, a.z];
+              }
+            });
+          }
+        });
+
+        if (posK) { shape.addText(posK, [0.71, 0.33, 0.04], 1.45, `K${STANDARD_TARGET_K}`); hasLabel = true; }
+        if (posDG82) { shape.addText(posDG82, [0.02, 0.47, 0.34], 1.45, `DG${STANDARD_TARGET_DG}`); hasLabel = true; }
+        if (posB81) { shape.addText(posB81, [0.01, 0.41, 0.63], 1.45, b81Name); hasLabel = true; }
+
+      } else if (appState.focusTarget === 'zinc') {
+        const ligConfigs = isPanelA ? appState.actualZnLigandResnosA : appState.actualZnLigandResnosB;
+        const ligMap = new Map(ligConfigs.map(c => [c.resno, c]));
+        const znAtom = locateZincAtom(st);
+
+        if (znAtom) {
+          shape.addText([znAtom.x, znAtom.y + 0.65, znAtom.z], [0.12, 0.16, 0.23], 1.35, 'Zn2+');
+          hasLabel = true;
+        }
+
+        st.eachResidue(r => {
+          if (r.isProtein() && ligMap.has(r.resno)) {
+            const cfg = ligMap.get(r.resno);
+            let labelPos = null;
+            r.eachAtom(a => {
+              const an = a.atomname.trim().toUpperCase();
+              if (an === 'CB') labelPos = [a.x, a.y + 0.65, a.z];
+              else if (!labelPos && an === 'CA') labelPos = [a.x, a.y + 0.65, a.z];
+            });
+            if (labelPos) {
+              shape.addText(labelPos, [0.71, 0.33, 0.04], 1.35, cfg.label);
+              hasLabel = true;
+            }
+          }
+        });
+      }
+
+      if (!hasLabel) return null;
+      const shapeComp = stage.addComponentFromObject(shape);
+      shapeComp.addRepresentation("buffer");
+      if (transformMatrix) shapeComp.setTransform(transformMatrix);
+      return shapeComp;
+    }
+
+    function updateFocusLabelsA() {
+      if (appState.labelShapeCompA) {
+        appState.stageA.removeComponent(appState.labelShapeCompA);
+        appState.labelShapeCompA = null;
+      }
+      appState.labelShapeCompA = buildFocusLabels(appState.stageA, appState.compA, true, null);
+    }
+
+    function updateFocusLabelsB() {
+      if (appState.labelShapeCompB) {
+        appState.stageB.removeComponent(appState.labelShapeCompB);
+        appState.labelShapeCompB = null;
+      }
+      appState.labelShapeCompB = buildFocusLabels(appState.stageB, appState.compB, false, appState.transformMatrixB);
+    }
+
+    function updateZincA() {
+      if (!appState.compA) return;
+      if (appState.zincRepA) {
+        appState.compA.removeRepresentation(appState.zincRepA);
+        appState.zincRepA = null;
+      }
+      const znOpacity = (appState.focusTarget === 'k114') ? 0.22 : 1.0;
+      const znRadius = (appState.focusTarget === 'zinc') ? 0.22 : 0.30;
+      appState.zincRepA = appState.compA.addRepresentation('spacefill', {
+        sele: '_ZN or :ZN or [ZN] or zinc',
+        color: '#64748b',
+        radiusType: 'size',
+        radiusSize: znRadius,
+        opacity: znOpacity,
+        disableImpostor: true,
+        sphereDetail: 4
+      });
+    }
+
+    function updateZincB() {
+      if (!appState.compB) return;
+      if (appState.zincRepB) {
+        appState.compB.removeRepresentation(appState.zincRepB);
+        appState.zincRepB = null;
+      }
+      const znOpacity = (appState.focusTarget === 'k114') ? 0.22 : 1.0;
+      const znRadius = (appState.focusTarget === 'zinc') ? 0.22 : 0.30;
+      appState.zincRepB = appState.compB.addRepresentation('spacefill', {
+        sele: '_ZN or :ZN or [ZN] or zinc',
+        color: '#64748b',
+        radiusType: 'size',
+        radiusSize: znRadius,
+        opacity: znOpacity,
+        disableImpostor: true,
+        sphereDetail: 4
+      });
+    }
+
+    function getFocusSelectionString(isPanelA) {
+      if (appState.focusTarget === 'k114') {
+        const kRes = isPanelA ? appState.actualKResnoInPdbA : appState.actualKResnoInPdbB;
+        const b81Res = isPanelA ? appState.actualB81ResnoInPdbA : appState.actualB81ResnoInPdbB;
+        const dgRes = isPanelA ? appState.actualDGResnoInPdbA : appState.actualDGResnoInPdbB;
+        if (!kRes) return null;
+        return `(${kRes} and protein) or ((${b81Res} or ${dgRes}) and not protein)`;
+      } else if (appState.focusTarget === 'zinc') {
+        const lResnos = (isPanelA ? appState.actualZnLigandResnosA : appState.actualZnLigandResnosB).map(x => x.resno);
+        if (lResnos.length === 0) return '_ZN or :ZN or [ZN] or zinc';
+        return `((${lResnos.join(' or ')}) and protein) or (_ZN or :ZN or [ZN] or zinc)`;
+      }
+      return null;
+    }
+
+    function updateFocusLicoriceA() {
+      if (!appState.compA) return;
+      if (appState.licoriceRepA) {
+        appState.compA.removeRepresentation(appState.licoriceRepA);
+        appState.licoriceRepA = null;
+      }
+      if (appState.focusTarget === 'k114' && appState.actualKResnoInPdbA) {
+        const pairSele = `(${appState.actualKResnoInPdbA} and protein) or ((${appState.actualB81ResnoInPdbA} or ${appState.actualDGResnoInPdbA}) and not protein)`;
+        appState.licoriceRepA = appState.compA.addRepresentation('licorice', {
+          sele: `(${pairSele}) and not hydrogen`,
+          colorScheme: 'element',
+          radius: 0.25,
+          opacity: 1.0,
+          disableImpostor: true,
+          sphereDetail: 2,
+          radialSegments: 10
+        });
+      } else if (appState.focusTarget === 'zinc') {
+        const lResnos = appState.actualZnLigandResnosA.map(x => x.resno);
+        if (lResnos.length > 0) {
+          appState.licoriceRepA = appState.compA.addRepresentation('licorice', {
+            sele: `(${lResnos.join(' or ')}) and protein and not hydrogen`,
+            colorScheme: 'element',
+            radius: 0.25,
+            opacity: 1.0,
+            disableImpostor: true,
+            sphereDetail: 2,
+            radialSegments: 10
+          });
+        }
+      }
+      updateFocusLabelsA();
+    }
+
+    function updateFocusLicoriceB() {
+      if (!appState.compB) return;
+      if (appState.licoriceRepB) {
+        appState.compB.removeRepresentation(appState.licoriceRepB);
+        appState.licoriceRepB = null;
+      }
+      if (appState.focusTarget === 'k114' && appState.actualKResnoInPdbB) {
+        const pairSeleB = `(${appState.actualKResnoInPdbB} and protein) or ((${appState.actualB81ResnoInPdbB} or ${appState.actualDGResnoInPdbB}) and not protein)`;
+        appState.licoriceRepB = appState.compB.addRepresentation('licorice', {
+          sele: `(${pairSeleB}) and not hydrogen`,
+          colorScheme: 'element',
+          radius: 0.25,
+          opacity: 1.0,
+          disableImpostor: true,
+          sphereDetail: 2,
+          radialSegments: 10
+        });
+      } else if (appState.focusTarget === 'zinc') {
+        const lResnosB = appState.actualZnLigandResnosB.map(x => x.resno);
+        if (lResnosB.length > 0) {
+          appState.licoriceRepB = appState.compB.addRepresentation('licorice', {
+            sele: `(${lResnosB.join(' or ')}) and protein and not hydrogen`,
+            colorScheme: 'element',
+            radius: 0.25,
+            opacity: 1.0,
+            disableImpostor: true,
+            sphereDetail: 2,
+            radialSegments: 10
+          });
+        }
+      }
+      updateFocusLabelsB();
+    }
+
+    function updateDnaRungsA() {
+      if (!appState.compA || !appState.dnaRungStubsA || appState.dnaRungStubsA.length === 0) return;
+      if (appState.ladderShapeCompA) {
+        appState.stageA.removeComponent(appState.ladderShapeCompA);
+        appState.ladderShapeCompA = null;
+      }
+      const shape = new NGL.Shape("vmd_rungs_a");
+      const structure = appState.compA.structure;
+      const baseColorPalette = { 'A': [0.22, 0.35, 0.95], 'T': [0.92, 0.28, 0.35], 'C': [0.95, 0.58, 0.20], 'G': [0.15, 0.80, 0.25] };
+      const parseBaseColor = (rname) => baseColorPalette[(rname || '').trim().toUpperCase().replace(/^D/, '').replace(/[35]$/, '')] || [0.8, 0.84, 0.89];
+
+      appState.dnaRungStubsA.forEach(stub => {
+        const aBackbone = structure.getAtomProxy(stub.anchor);
+        const aBase = structure.getAtomProxy(stub.target);
+        if (aBackbone && aBase) {
+          const color = parseBaseColor(stub.resname);
+          const dx = aBase.x - aBackbone.x, dy = aBase.y - aBackbone.y, dz = aBase.z - aBackbone.z;
+          const dist = Math.hypot(dx, dy, dz);
+          if (dist > 0.8) {
+            const ux = dx / dist, uy = dy / dist, uz = dz / dist;
+            shape.addCylinder([aBackbone.x + ux * 1.2, aBackbone.y + uy * 1.2, aBackbone.z + uz * 1.2], [aBase.x, aBase.y, aBase.z], color, 0.44);
+            shape.addSphere([aBase.x, aBase.y, aBase.z], color, 0.44);
+          }
+        }
+      });
+      const isFocus = appState.focusTarget !== 'overview';
+      appState.ladderShapeCompA = appState.stageA.addComponentFromObject(shape);
+      appState.ladderShapeCompA.addRepresentation("buffer", { opacity: isFocus ? 0.22 : 1.0 });
+    }
+
+    function updateDnaRungsB() {
+      if (!appState.compB || !appState.dnaRungStubsB || appState.dnaRungStubsB.length === 0) return;
+      if (appState.ladderShapeCompB) {
+        appState.stageB.removeComponent(appState.ladderShapeCompB);
+        appState.ladderShapeCompB = null;
+      }
+      const shape = new NGL.Shape("vmd_rungs_b");
+      const structure = appState.compB.structure;
+      const baseColorPalette = { 'A': [0.22, 0.35, 0.95], 'T': [0.92, 0.28, 0.35], 'C': [0.95, 0.58, 0.20], 'G': [0.15, 0.80, 0.25] };
+      const parseBaseColor = (rname) => baseColorPalette[(rname || '').trim().toUpperCase().replace(/^D/, '').replace(/[35]$/, '')] || [0.8, 0.84, 0.89];
+
+      appState.dnaRungStubsB.forEach(stub => {
+        const aBackbone = structure.getAtomProxy(stub.anchor);
+        const aBase = structure.getAtomProxy(stub.target);
+        if (aBackbone && aBase) {
+          const color = parseBaseColor(stub.resname);
+          const dx = aBase.x - aBackbone.x, dy = aBase.y - aBackbone.y, dz = aBase.z - aBackbone.z;
+          const dist = Math.hypot(dx, dy, dz);
+          if (dist > 0.8) {
+            const ux = dx / dist, uy = dy / dist, uz = dz / dist;
+            shape.addCylinder([aBackbone.x + ux * 1.2, aBackbone.y + uy * 1.2, aBackbone.z + uz * 1.2], [aBase.x, aBase.y, aBase.z], color, 0.44);
+            shape.addSphere([aBase.x, aBase.y, aBase.z], color, 0.44);
+          }
+        }
+      });
+      const isFocus = appState.focusTarget !== 'overview';
+      appState.ladderShapeCompB = appState.stageB.addComponentFromObject(shape);
+      appState.ladderShapeCompB.addRepresentation("buffer", { opacity: isFocus ? 0.22 : 1.0 });
+
+      if (appState.transformMatrixB) {
+        appState.ladderShapeCompB.setTransform(appState.transformMatrixB);
+      }
+    }
+
+    function applyStageARepresentations() {
+      if (!appState.compA) return;
+      appState.compA.removeAllRepresentations();
+      appState.distRepA = null;
+      appState.distRep81A = null;
+      appState.znDistRepA = null;
+      appState.zincRepA = null;
+      appState.licoriceRepA = null;
+
+      const bgOpacity = (appState.focusTarget !== 'overview') ? 0.22 : 1.0;
+
+      appState.compA.addRepresentation('cartoon', {
+        sele: 'protein and not hydrogen and not (_ZN or :ZN or [ZN] or zinc)',
+        colorScheme: appState.ssSchemeIds.pymol_ss,
+        aspectRatio: 5, subdiv: 12, opacity: bgOpacity
+      });
+
+      appState.compA.addRepresentation('cartoon', {
+        sele: 'nucleic and not protein and not hydrogen and not (_ZN or :ZN or [ZN] or zinc)',
+        color: '#7dd3fc', radiusType: 'size', radiusSize: 0.55, opacity: bgOpacity
+      });
+
+      // 在總覽模式下也淡化顯示 K114 側鏈與 DG82/B81 鹼基，讓 NZ 點雲有清楚的物理依附點
+      if (appState.focusTarget === 'overview' && appState.actualKResnoInPdbA) {
+        const keySele = `(${appState.actualKResnoInPdbA} and protein) or ((${appState.actualB81ResnoInPdbA} or ${appState.actualDGResnoInPdbA}) and not protein)`;
+        appState.compA.addRepresentation('licorice', {
+          sele: `(${keySele}) and not hydrogen`,
+          colorScheme: 'element',
+          radius: 0.16,
+          opacity: 0.75
+        });
+      }
+
+      updateDnaRungsA();
+      updateZincA();
+      renderNzCloudA();
+
+      if (appState.focusTarget !== 'overview') {
+        updateFocusLicoriceA();
+        updateDistanceRepresentations();
+      } else {
+        updateFocusLabelsA();
+      }
+    }
+
+    function applyStageBRepresentations() {
+      if (!appState.compB) return;
+      appState.compB.removeAllRepresentations();
+      appState.distRepB = null;
+      appState.distRep81B = null;
+      appState.znDistRepB = null;
+      appState.zincRepB = null;
+      appState.licoriceRepB = null;
+
+      const bgOpacity = (appState.focusTarget !== 'overview') ? 0.22 : 1.0;
+
+      appState.compB.addRepresentation('cartoon', {
+        sele: 'protein and not hydrogen and not (_ZN or :ZN or [ZN] or zinc)',
+        colorScheme: appState.ssSchemeIds.pymol_ss,
+        aspectRatio: 5, subdiv: 12, opacity: bgOpacity
+      });
+
+      appState.compB.addRepresentation('cartoon', {
+        sele: 'nucleic and not protein and not hydrogen and not (_ZN or :ZN or [ZN] or zinc)',
+        color: '#7dd3fc', radiusType: 'size', radiusSize: 0.55, opacity: bgOpacity
+      });
+
+      if (appState.focusTarget === 'overview' && appState.actualKResnoInPdbB) {
+        const keySeleB = `(${appState.actualKResnoInPdbB} and protein) or ((${appState.actualB81ResnoInPdbB} or ${appState.actualDGResnoInPdbB}) and not protein)`;
+        appState.compB.addRepresentation('licorice', {
+          sele: `(${keySeleB}) and not hydrogen`,
+          colorScheme: 'element',
+          radius: 0.16,
+          opacity: 0.75
+        });
+      }
+
+      updateDnaRungsB();
+      updateZincB();
+      renderNzCloudB();
+
+      if (appState.focusTarget !== 'overview') {
+        updateFocusLicoriceB();
+        updateDistanceRepresentations();
+      } else {
+        updateFocusLabelsB();
+      }
+    }
+
+    function computeKabschTransform(ptsP, ptsQ) {
+      const n = ptsP.length;
+      if (n < 3) return null;
+
+      let cp = [0, 0, 0], cq = [0, 0, 0];
+      for (let i = 0; i < n; i++) {
+        cp[0] += ptsP[i][0]; cp[1] += ptsP[i][1]; cp[2] += ptsP[i][2];
+        cq[0] += ptsQ[i][0]; cq[1] += ptsQ[i][1]; cq[2] += ptsQ[i][2];
+      }
+      cp = [cp[0] / n, cp[1] / n, cp[2] / n];
+      cq = [cq[0] / n, cq[1] / n, cq[2] / n];
+
+      const H = [ [0,0,0], [0,0,0], [0,0,0] ];
+      for (let i = 0; i < n; i++) {
+        const qx = ptsQ[i][0] - cq[0], qy = ptsQ[i][1] - cq[1], qz = ptsQ[i][2] - cq[2];
+        const px = ptsP[i][0] - cp[0], py = ptsP[i][1] - cp[1], pz = ptsP[i][2] - cp[2];
+        H[0][0] += qx * px; H[0][1] += qx * py; H[0][2] += qx * pz;
+        H[1][0] += qy * px; H[1][1] += qy * py; H[1][2] += qy * pz;
+        H[2][0] += qz * px; H[2][1] += qz * py; H[2][2] += qz * pz;
+      }
+
+      const AtA = [ [0,0,0], [0,0,0], [0,0,0] ];
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) {
+          for (let k = 0; k < 3; k++) AtA[i][j] += H[k][i] * H[k][j];
+        }
+      }
+
+      const V = [ [1,0,0], [0,1,0], [0,0,1] ];
+      const A = [ [AtA[0][0], AtA[0][1], AtA[0][2]], [AtA[1][0], AtA[1][1], AtA[1][2]], [AtA[2][0], AtA[2][1], AtA[2][2]] ];
+
+      for (let iter = 0; iter < 50; iter++) {
+        let p = 0, q = 1, maxVal = Math.abs(A[0][1]);
+        if (Math.abs(A[0][2]) > maxVal) { p = 0; q = 2; maxVal = Math.abs(A[0][2]); }
+        if (Math.abs(A[1][2]) > maxVal) { p = 1; q = 2; maxVal = Math.abs(A[1][2]); }
+        if (maxVal < 1e-9) break;
+
+        const app = A[p][p], aqq = A[q][q], apq = A[p][q];
+        const phi = 0.5 * Math.atan2(2 * apq, aqq - app);
+        const c = Math.cos(phi), s = Math.sin(phi);
+
+        const J = [ [1,0,0], [0,1,0], [0,0,1] ];
+        J[p][p] = c; J[q][q] = c; J[p][q] = s; J[q][p] = -s;
+
+        const tempA = [ [0,0,0], [0,0,0], [0,0,0] ];
+        for (let i = 0; i < 3; i++) {
+          for (let j = 0; j < 3; j++) {
+            for (let k = 0; k < 3; k++) tempA[i][j] += J[k][i] * A[k][j];
+          }
+        }
+        for (let i = 0; i < 3; i++) {
+          for (let j = 0; j < 3; j++) {
+            let sum = 0;
+            for (let k = 0; k < 3; k++) sum += tempA[i][k] * J[k][j];
+            A[i][j] = sum;
+          }
+        }
+
+        const tempV = [ [0,0,0], [0,0,0], [0,0,0] ];
+        for (let i = 0; i < 3; i++) {
+          for (let j = 0; j < 3; j++) {
+            for (let k = 0; k < 3; k++) tempV[i][j] += V[i][k] * J[k][j];
+          }
+        }
+        for (let i = 0; i < 3; i++) {
+          for (let j = 0; j < 3; j++) V[i][j] = tempV[i][j];
+        }
+      }
+
+      const eig = [A[0][0], A[1][1], A[2][2]];
+      const order = [0, 1, 2].sort((a, b) => eig[b] - eig[a]);
+      const S = order.map(i => Math.sqrt(Math.max(0, eig[i])));
+      const V_sorted = [
+        [V[0][order[0]], V[0][order[1]], V[0][order[2]]],
+        [V[1][order[0]], V[1][order[1]], V[1][order[2]]],
+        [V[2][order[0]], V[2][order[1]], V[2][order[2]]]
+      ];
+
+      const U = [ [0,0,0], [0,0,0], [0,0,0] ];
+      for (let col = 0; col < 3; col++) {
+        const s_inv = S[col] > 1e-6 ? 1.0 / S[col] : 0.0;
+        for (let row = 0; row < 3; row++) {
+          let sum = 0;
+          for (let k = 0; k < 3; k++) sum += H[row][k] * V_sorted[k][col];
+          U[row][col] = sum * s_inv;
+        }
+      }
+
+      const R_cand = [ [0,0,0], [0,0,0], [0,0,0] ];
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) {
+          for (let k = 0; k < 3; k++) R_cand[i][j] += U[i][k] * V_sorted[j][k];
+        }
+      }
+      const detUV = R_cand[0][0] * (R_cand[1][1]*R_cand[2][2] - R_cand[1][2]*R_cand[2][1])
+                  - R_cand[0][1] * (R_cand[1][0]*R_cand[2][2] - R_cand[1][2]*R_cand[2][0])
+                  + R_cand[0][2] * (R_cand[1][0]*R_cand[2][1] - R_cand[1][1]*R_cand[2][0]);
+
+      const E = [ [1,0,0], [0,1,0], [0,0, (detUV < 0 ? -1 : 1)] ];
+      const R = [ [0,0,0], [0,0,0], [0,0,0] ];
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) {
+          for (let k = 0; k < 3; k++) R[i][j] += (U[i][k] * E[k][k]) * V_sorted[j][k];
+        }
+      }
+
+      const T = [
+        cp[0] - (R[0][0]*cq[0] + R[0][1]*cq[1] + R[0][2]*cq[2]),
+        cp[1] - (R[1][0]*cq[0] + R[1][1]*cq[1] + R[1][2]*cq[2]),
+        cp[2] - (R[2][0]*cq[0] + R[2][1]*cq[1] + R[2][2]*cq[2])
+      ];
+
+      return [
+        R[0][0], R[1][0], R[2][0], 0,
+        R[0][1], R[1][1], R[2][1], 0,
+        R[0][2], R[1][2], R[2][2], 0,
+        T[0],    T[1],    T[2],    1
+      ];
+    }
+
+    function alignStructureBToA() {
+      if (!appState.compA || !appState.compB) return;
+      const sA = appState.compA.structure;
+      const sB = appState.compB.structure;
+
+      const ptsA = [];
+      const ptsB = [];
+      const caMapA = new Map();
+      const caMapB = new Map();
+
+      // 優先以 DNA 骨架重原子對齊（與 Colab/VMD 軌跡對齊基準一致），若不足則以蛋白質 CA 對齊
+      sA.eachResidue(r => {
+        if (!r.isProtein()) {
+          r.eachAtom(a => {
+            if (a.atomname.trim() === "C1'") caMapA.set(`DNA_${r.resno}`, [a.x, a.y, a.z]);
+          });
+        }
+      });
+      sB.eachResidue(r => {
+        if (!r.isProtein()) {
+          r.eachAtom(a => {
+            if (a.atomname.trim() === "C1'") caMapB.set(`DNA_${r.resno}`, [a.x, a.y, a.z]);
+          });
+        }
+      });
+
+      if (caMapA.size < 6 || caMapB.size < 6) {
+        caMapA.clear(); caMapB.clear();
+        sA.eachResidue(r => {
+          if (r.isProtein()) {
+            const stdNo = r.resno + appState.deltaOffsetA;
+            r.eachAtom(a => { if (a.atomname.trim() === 'CA') caMapA.set(stdNo, [a.x, a.y, a.z]); });
+          }
+        });
+        sB.eachResidue(r => {
+          if (r.isProtein()) {
+            const stdNo = r.resno + appState.deltaOffsetB;
+            r.eachAtom(a => { if (a.atomname.trim() === 'CA') caMapB.set(stdNo, [a.x, a.y, a.z]); });
+          }
+        });
+      }
+
+      caMapA.forEach((posA, key) => {
+        if (caMapB.has(key)) {
+          ptsA.push(posA);
+          ptsB.push(caMapB.get(key));
+        }
+      });
+
+      if (ptsA.length >= 6) {
+        const matArr = computeKabschTransform(ptsA, ptsB);
+        if (matArr) {
+          const m4 = new NGL.Matrix4();
+          m4.fromArray(matArr);
+          appState.transformMatrixB.copy(m4);
+
+          appState.compB.setTransform(m4);
+          if (appState.ladderShapeCompB) appState.ladderShapeCompB.setTransform(m4);
+          if (appState.labelShapeCompB) appState.labelShapeCompB.setTransform(m4);
+          if (appState.nzCloudShapeCompB) appState.nzCloudShapeCompB.setTransform(m4);
+
+          appState.stageB.viewer.requestRender();
+        }
+      }
+
+      if (appState.stageA && appState.stageB) {
+        const orient = appState.stageA.viewerControls.getOrientation();
+        appState.stageB.viewerControls.orient(orient);
+      }
+    }
+
+    function setFrame(targetFrame) {
+      const maxF = appState.totalFramesA - 1;
+      let f = Math.max(0, Math.min(targetFrame, maxF));
+      appState.currentFrameA = f;
+
+      if (appState.trajectoryA) {
+        appState.trajectoryA.setFrame(f);
+      }
+      if (appState.trajectoryB) {
+        const totalB = Math.max(appState.trajectoryB.frameCount || 1, appState.totalFramesB || 1);
+        const frameB = f % totalB;
+        appState.trajectoryB.setFrame(frameB);
+        appState.stageB.viewer.requestRender();
+      }
+
+      const stA = appState.compA ? appState.compA.structure : null;
+      const stB = appState.compB ? appState.compB.structure : null;
+      updateDynamicInteractionsAndHUD(stA, stB);
+
+      updateDnaRungsA();
+      updateDnaRungsB();
+      updateZincA();
+      updateZincB();
+      if (appState.focusTarget !== 'overview') {
+        updateFocusLicoriceA();
+        updateFocusLicoriceB();
+      }
+
+      dom.slider.value = f;
+      dom.sliderCurr.textContent = f;
+      updateTimeDisplay(f, appState.totalFramesA);
+    }
+
+    function stepFrame(step) {
+      if (appState.totalFramesA <= 1) return;
+      let next = appState.currentFrameA + step;
+      const maxF = appState.totalFramesA - 1;
+
+      if (appState.loopMode === 'loop') {
+        if (next > maxF) next = 0;
+        if (next < 0) next = maxF;
+      } else if (appState.loopMode === 'rock') {
+        if (next > maxF) { appState.direction = -1; next = maxF - 1; }
+        else if (next < 0) { appState.direction = 1; next = 1; }
+      } else if (appState.loopMode === 'once') {
+        if (next > maxF || next < 0) {
+          pausePlayback();
+          setFrame(next > maxF ? maxF : 0);
+          return;
+        }
+      }
+
+      setFrame(next);
+    }
+
+    function pausePlayback() {
+      appState.isPlaying = false;
+      if (appState.trajectoryA && appState.trajectoryA.player) appState.trajectoryA.player.pause();
+      if (appState.trajectoryB && appState.trajectoryB.player) appState.trajectoryB.player.pause();
+      updatePlayIcon(false);
+    }
+
+    function configureAndSyncPlayers() {
+      const type = appState.interpolateOn ? "spline" : "none";
+      const step = appState.interpolateOn ? appState.interpolateStep : 1;
+      const timeoutMs = Math.round(1000 / appState.fps);
+
+      if (appState.trajectoryA && appState.trajectoryA.player) {
+        appState.trajectoryA.player.setParameters({
+          mode: appState.loopMode, interpolateType: type, interpolateStep: step, timeout: timeoutMs
+        });
+      }
+      if (appState.trajectoryB && appState.trajectoryB.player) {
+        appState.trajectoryB.player.setParameters({
+          mode: appState.loopMode, interpolateType: type, interpolateStep: step, timeout: timeoutMs
+        });
+      }
+    }
+
+    function startPlayback() {
+      if (appState.totalFramesA <= 1) return;
+      pausePlayback();
+      appState.isPlaying = true;
+      updatePlayIcon(true);
+      configureAndSyncPlayers();
+
+      if (appState.trajectoryA && appState.trajectoryA.player) appState.trajectoryA.player.play();
+      if (appState.trajectoryB && appState.trajectoryB.player && appState.totalFramesB > 1) {
+        appState.trajectoryB.player.play();
+      }
+    }
+
+    function togglePlay() {
+      if (appState.isPlaying) pausePlayback();
+      else startPlayback();
+    }
+
+    function updatePlayIcon(playing) {
+      const icon = dom.btnPlay.querySelector('i');
+      if (!icon) return;
+      icon.setAttribute('data-lucide', playing ? 'pause' : 'play');
+      lucide.createIcons();
+    }
+
+    function setFocusMode(targetMode) {
+      if (!appState.compA) return;
+
+      if (appState.focusTarget === targetMode) {
+        appState.focusTarget = 'overview';
+      } else {
+        appState.focusTarget = targetMode;
+      }
+
+      dom.btnFocusPair.classList.remove('bg-emerald-100', 'border-emerald-600');
+      dom.btnFocusZinc.classList.remove('bg-amber-100', 'border-amber-600');
+      dom.focusK114Text.textContent = '特寫 K114';
+      dom.focusZincText.textContent = '特寫 Zn 指';
+
+      if (appState.focusTarget === 'k114') {
+        dom.btnFocusPair.classList.add('bg-emerald-100', 'border-emerald-600');
+        dom.focusK114Text.textContent = '退出 K114';
+      } else if (appState.focusTarget === 'zinc') {
+        dom.btnFocusZinc.classList.add('bg-amber-100', 'border-amber-600');
+        dom.focusZincText.textContent = '退出 Zn 指';
+      }
+
+      updateDynamicInteractionsAndHUD(appState.compA.structure, appState.compB ? appState.compB.structure : null);
+      applyStageARepresentations();
+      if (appState.compB) applyStageBRepresentations();
+
+      if (appState.focusTarget === 'overview') {
+        appState.stageA.autoView(500);
+        if (appState.compB) appState.stageB.autoView(500);
+      } else {
+        const seleA = getFocusSelectionString(true);
+        if (seleA) appState.compA.autoView(seleA, 600);
+        if (appState.compB) {
+          const seleB = getFocusSelectionString(false);
+          if (seleB) appState.compB.autoView(seleB, 600);
+        }
+      }
+    }
+
+    function normalizeAmberResidues(structure) {
+      structure.eachResidue(r => {
+        const rn = (r.resname || '').trim().toUpperCase();
+        if (rn === 'CYM' || rn === 'CYX') r.resname = 'CYS';
+        if (rn === 'HIE' || rn === 'HID' || rn === 'HIP') r.resname = 'HIS';
+        if (rn === 'ZN2') r.resname = 'ZN';
+      });
+    }
+
+    async function loadPdbFileA(source, displayName = null) {
+      pausePlayback();
+      const labelName = displayName || (typeof source === 'string' ? source : source.name);
+      showLoading(`載入並計算 Panel A 空間點雲: ${labelName}`);
+      dom.bottomTimeline.classList.add('hidden');
+
+      try {
+        appState.stageA.removeAllComponents();
+        appState.ladderShapeCompA = null;
+        appState.labelShapeCompA = null;
+        appState.nzCloudShapeCompA = null;
+        appState.nzCloudDataA = null;
+
+        const loadParams = { defaultRepresentation: false, asTrajectory: true };
+        if (source instanceof File) loadParams.ext = source.name.endsWith('.gz') ? 'pdb.gz' : 'pdb';
+
+        const comp = await appState.stageA.loadFile(source, loadParams);
+        appState.compA = comp;
+        dom.badgeTitleA.textContent = labelName.replace(/\.pdb(\.gz)?$/i, '');
+
+        normalizeAmberResidues(comp.structure);
+        applySecondaryStructure(comp);
+        analyzeStructureForStageA(comp.structure);
+        updateDynamicInteractionsAndHUD(comp.structure, appState.compB ? appState.compB.structure : null);
+
+        const trajComp = comp.addTrajectory();
+        const trajectory = trajComp.trajectory;
+        appState.trajCompA = trajComp;
+        appState.trajectoryA = trajectory;
+
+        // 提取全軌跡 K114(NZ) 空間點雲
+        appState.nzCloudDataA = extractNzCloudFromTrajectory(
+          comp, trajectory, appState.actualKResnoInPdbA, appState.actualDGResnoInPdbA
+        );
+
+        applyStageARepresentations();
+        
+        if (appState.focusTarget === 'overview') {
+          comp.autoView(500);
+        } else {
+          const seleA = getFocusSelectionString(true);
+          if (seleA) comp.autoView(seleA, 500);
+        }
+
+        trajectory.signals.frameChanged.add(function (frameIndex) {
+          appState.currentFrameA = frameIndex;
+          dom.slider.value = frameIndex;
+          dom.sliderCurr.textContent = frameIndex;
+          updateTimeDisplay(frameIndex, appState.totalFramesA);
+
+          const stB = appState.compB ? appState.compB.structure : null;
+          updateDynamicInteractionsAndHUD(comp.structure, stB);
+          updateDnaRungsA();
+          updateZincA();
+          if (appState.focusTarget !== 'overview') updateFocusLicoriceA();
+        });
+
+        const handleCount = (count) => {
+          if (count > 1) {
+            appState.totalFramesA = count;
+            dom.slider.max = count - 1;
+            dom.sliderTotal.textContent = String(count - 1);
+            updateTimeDisplay(0, count);
+            dom.bottomTimeline.classList.remove('hidden');
+            dom.bottomTimeline.classList.add('flex');
+            // 重新萃取點雲（確保 frames 已完整就緒）
+            appState.nzCloudDataA = extractNzCloudFromTrajectory(
+              comp, trajectory, appState.actualKResnoInPdbA, appState.actualDGResnoInPdbA
+            );
+            renderNzCloudA();
+            setFrame(0);
+          } else {
+            appState.totalFramesA = 1;
+            dom.bottomTimeline.classList.add('hidden');
+            dom.bottomTimeline.classList.remove('flex');
+          }
+        };
+
+        trajectory.signals.countChanged.add(handleCount);
+        handleCount(trajectory.frameCount || 1);
+
+      } catch (err) {
+        console.error('結構 A 載入失敗:', err);
+        alert('檔案 A 載入失敗，請確認 PDB 格式。');
+      } finally {
+        hideLoading();
+      }
+    }
+
+    async function loadPdbFileB(source, displayName = null) {
+      if (!source) return;
+      const labelName = displayName || (typeof source === 'string' ? source : source.name);
+      showLoading(`載入並計算 Panel B 空間點雲: ${labelName}`);
+
+      try {
+        appState.stageB.removeAllComponents();
+        appState.ladderShapeCompB = null;
+        appState.labelShapeCompB = null;
+        appState.nzCloudShapeCompB = null;
+        appState.nzCloudDataB = null;
+
+        const loadParams = { defaultRepresentation: false, asTrajectory: true };
+        if (source instanceof File) loadParams.ext = source.name.endsWith('.gz') ? 'pdb.gz' : 'pdb';
+
+        const comp = await appState.stageB.loadFile(source, loadParams);
+        appState.compB = comp;
+        dom.badgeTitleB.textContent = labelName.replace(/\.pdb(\.gz)?$/i, '');
+
+        normalizeAmberResidues(comp.structure);
+        applySecondaryStructure(comp);
+        analyzeStructureForStageB(comp.structure);
+        
+        updateDynamicInteractionsAndHUD(appState.compA ? appState.compA.structure : null, comp.structure);
+
+        try {
+          const trajCompB = comp.addTrajectory();
+          appState.trajCompB = trajCompB;
+          appState.trajectoryB = trajCompB.trajectory;
+
+          appState.nzCloudDataB = extractNzCloudFromTrajectory(
+            comp, trajCompB.trajectory, appState.actualKResnoInPdbB, appState.actualDGResnoInPdbB
+          );
+
+          trajCompB.trajectory.signals.frameChanged.add(function () {
+            updateDnaRungsB();
+            updateZincB();
+            if (appState.focusTarget !== 'overview') updateFocusLicoriceB();
+            const stA = appState.compA ? appState.compA.structure : null;
+            updateDynamicInteractionsAndHUD(stA, comp.structure);
+          });
+
+          const handleCountB = (count) => {
+            appState.totalFramesB = count || 1;
+            const typeStr = (count > 1) ? `[${count}幀]` : `[單結構]`;
+            dom.badgeTitleB.textContent = `${labelName.replace(/\.pdb(\.gz)?$/i, '')} ${typeStr}`;
+            appState.nzCloudDataB = extractNzCloudFromTrajectory(
+              comp, trajCompB.trajectory, appState.actualKResnoInPdbB, appState.actualDGResnoInPdbB
+            );
+            renderNzCloudB();
+            configureAndSyncPlayers();
+            if (appState.isPlaying && count > 1) {
+              trajCompB.trajectory.player.play();
+            }
+          };
+
+          trajCompB.trajectory.signals.countChanged.add(handleCountB);
+          handleCountB(trajCompB.trajectory.frameCount || 1);
+        } catch (e) {
+          appState.totalFramesB = 1;
+        }
+
+        applyStageBRepresentations();
+        comp.autoView(500);
+        alignStructureBToA();
+
+      } catch (err) {
+        console.error('結構 B 載入失敗:', err);
+        alert('對比檔案 B 載入失敗。');
+      } finally {
+        hideLoading();
+      }
+    }
+
+    function enableSplitMode() {
+      appState.isSplitMode = true;
+      dom.splitStatus.textContent = 'ON';
+      dom.splitStatus.className = 'font-bold text-purple-700';
+      dom.btnToggleSync.classList.remove('hidden');
+      dom.fileBoxB.classList.remove('hidden');
+
+      dom.viewportA.classList.remove('w-full');
+      dom.viewportA.classList.add('w-1/2');
+
+      dom.viewportB.classList.remove('hidden');
+      dom.viewportB.classList.add('w-1/2');
+
+      appState.stageA.handleResize();
+      appState.stageB.handleResize();
+
+      if (dom.fileSelectorB.value && !appState.compB) {
+        loadPdbFileB(dom.fileSelectorB.value);
+      } else {
+        alignStructureBToA();
+      }
+    }
+
+    function disableSplitMode() {
+      appState.isSplitMode = false;
+      dom.splitStatus.textContent = 'OFF';
+      dom.splitStatus.className = 'font-bold text-slate-500';
+      dom.btnToggleSync.classList.add('hidden');
+      dom.fileBoxB.classList.add('hidden');
+
+      dom.viewportB.classList.add('hidden');
+      dom.viewportB.classList.remove('w-1/2');
+
+      dom.viewportA.classList.remove('w-1/2');
+      dom.viewportA.classList.add('w-full');
+
+      appState.stageA.handleResize();
+      if (appState.compA) {
+        if (appState.focusTarget !== 'overview') {
+          const focusSele = getFocusSelectionString(true);
+          if (focusSele) appState.compA.autoView(focusSele, 0);
+        } else {
+          appState.compA.autoView(0);
+        }
+      }
+
+      requestAnimationFrame(() => {
+        appState.stageA.handleResize();
+      });
+    }
+
+    function initCameraSync() {
+      appState.stageA.viewerControls.signals.changed.add(() => {
+        if (!appState.isSplitMode || !appState.syncCamera || appState.isSyncingCam || !appState.stageB) return;
+        appState.isSyncingCam = true;
+        const orient = appState.stageA.viewerControls.getOrientation();
+        appState.stageB.viewerControls.orient(orient);
+        appState.isSyncingCam = false;
+      });
+
+      appState.stageB.viewerControls.signals.changed.add(() => {
+        if (!appState.isSplitMode || !appState.syncCamera || appState.isSyncingCam || !appState.stageA) return;
+        appState.isSyncingCam = true;
+        const orient = appState.stageB.viewerControls.getOrientation();
+        appState.stageA.viewerControls.orient(orient);
+        appState.stageA.viewer.requestRender();
+        appState.isSyncingCam = false;
+      });
+    }
+
+    async function scanFolderFiles() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const specifiedFile = urlParams.get('file') || urlParams.get('pdb');
+      const specifiedFileB = urlParams.get('fileB') || urlParams.get('pdbB');
+
+      let found = [];
+      const hostname = window.location.hostname;
+      const pathname = window.location.pathname.replace(/^\/|\/$/g, '');
+
+      if (hostname.endsWith('github.io') && pathname) {
+        const owner = hostname.split('.')[0];
+        const repo = pathname.split('/')[0];
+        try {
+          const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents`);
+          if (res.ok) {
+            const data = await res.json();
+            found = data
+              .filter(item => item.type === 'file' && (item.name.endsWith('.pdb') || item.name.endsWith('.pdb.gz')))
+              .map(item => item.name);
+          }
+        } catch (e) {}
+      }
+
+      dom.fileSelectorA.innerHTML = '';
+      dom.fileSelectorB.innerHTML = '<option value="" disabled selected>選擇或匯入對比檔案 B...</option>';
+
+      if (found.length > 0) {
+        found.forEach(name => {
+          const optA = document.createElement('option');
+          optA.value = name; optA.textContent = name;
+          dom.fileSelectorA.appendChild(optA);
+
+          const optB = document.createElement('option');
+          optB.value = name; optB.textContent = name;
+          dom.fileSelectorB.appendChild(optB);
+        });
+
+        loadPdbFileA(specifiedFile || found[0]);
+        if (specifiedFileB) {
+          dom.fileSelectorB.value = specifiedFileB;
+          enableSplitMode();
+        } else if (found.length > 1) {
+          dom.fileSelectorB.value = found[1];
+        }
+      } else {
+        dom.fileSelectorA.innerHTML = '<option value="" disabled selected>點擊右側資料夾匯入 PDB...</option>';
+        if (specifiedFile) {
+          const opt = document.createElement('option');
+          opt.value = specifiedFile; opt.textContent = specifiedFile; opt.selected = true;
+          dom.fileSelectorA.appendChild(opt);
+          loadPdbFileA(specifiedFile);
+        } else {
+          hideLoading();
+        }
+      }
+    }
+
+    function initEvents() {
+      dom.fileSelectorA.addEventListener('change', (e) => loadPdbFileA(e.target.value));
+      dom.fileSelectorB.addEventListener('change', (e) => loadPdbFileB(e.target.value));
+
+      dom.uploadPdbA.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const opt = document.createElement('option');
+        opt.value = file.name; opt.textContent = `[本機] ${file.name}`; opt.selected = true;
+        dom.fileSelectorA.appendChild(opt);
+        loadPdbFileA(file, file.name);
+      });
+
+      dom.uploadPdbB.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const opt = document.createElement('option');
+        opt.value = file.name; opt.textContent = `[本機] ${file.name}`; opt.selected = true;
+        dom.fileSelectorB.appendChild(opt);
+        if (!appState.isSplitMode) enableSplitMode();
+        loadPdbFileB(file, file.name);
+      });
+
+      dom.btnPlay.addEventListener('click', togglePlay);
+      dom.btnPrevFrame.addEventListener('click', () => { pausePlayback(); stepFrame(-1); });
+      dom.btnNextFrame.addEventListener('click', () => { pausePlayback(); stepFrame(1); });
+      dom.btnFirstFrame.addEventListener('click', () => { pausePlayback(); setFrame(0); });
+      dom.btnLastFrame.addEventListener('click', () => { pausePlayback(); setFrame(appState.totalFramesA - 1); });
+
+      dom.slider.addEventListener('input', (e) => {
+        pausePlayback();
+        setFrame(parseInt(e.target.value, 10));
+      });
+
+      dom.btnToggleSplit.addEventListener('click', () => {
+        if (appState.isSplitMode) disableSplitMode();
+        else enableSplitMode();
+      });
+
+      dom.btnToggleSync.addEventListener('click', () => {
+        appState.syncCamera = !appState.syncCamera;
+        dom.syncStatus.textContent = appState.syncCamera ? 'ON' : 'OFF';
+        dom.syncStatus.className = appState.syncCamera ? 'font-bold text-emerald-700' : 'font-bold text-slate-400';
+        if (appState.syncCamera) alignStructureBToA();
+      });
+
+      dom.btnToggleCloud.addEventListener('click', () => {
+        appState.showNzCloud = !appState.showNzCloud;
+        dom.cloudStatus.textContent = appState.showNzCloud ? 'ON' : 'OFF';
+        dom.cloudStatus.className = appState.showNzCloud ? 'font-bold text-emerald-700' : 'font-bold text-slate-400';
+        dom.btnToggleCloud.className = appState.showNzCloud
+          ? 'bg-emerald-50/95 backdrop-blur-md border border-emerald-400 hover:bg-emerald-100 text-emerald-900 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0'
+          : 'bg-white/95 backdrop-blur-md border border-slate-300 hover:bg-slate-50 text-slate-600 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0';
+        renderNzCloudA();
+        if (appState.compB) renderNzCloudB();
+      });
+
+      dom.btnToggleInterpolate.addEventListener('click', () => {
+        appState.interpolateOn = !appState.interpolateOn;
+        dom.interpolateStatus.textContent = appState.interpolateOn ? 'ON' : 'OFF';
+        dom.interpolateStatus.className = appState.interpolateOn ? 'font-bold text-emerald-700' : 'font-bold text-slate-400';
+        configureAndSyncPlayers();
+      });
+
+      dom.btnSpeed.addEventListener('click', () => {
+        const speeds = [5, 10, 15, 25];
+        const curIdx = speeds.indexOf(appState.fps);
+        appState.fps = speeds[(curIdx + 1) % speeds.length];
+        appState.interpolateStep = appState.fps >= 15 ? 2 : 5;
+        dom.activeSpeedTag.textContent = `${appState.fps} FPS`;
+        if (appState.isPlaying) {
+          startPlayback();
+        } else {
+          configureAndSyncPlayers();
+        }
+      });
+
+      dom.btnLoopMode.addEventListener('click', () => {
+        if (appState.loopMode === 'loop') {
+          appState.loopMode = 'rock'; dom.loopLabel.textContent = '往返';
+        } else if (appState.loopMode === 'rock') {
+          appState.loopMode = 'once'; dom.loopLabel.textContent = '單次';
+        } else {
+          appState.loopMode = 'loop'; dom.loopLabel.textContent = '循環';
+        }
+        configureAndSyncPlayers();
+      });
+
+      dom.btnResetView.addEventListener('click', () => {
+        if (appState.focusTarget !== 'overview') {
+          setFocusMode('overview');
+        } else {
+          if (appState.compA) appState.compA.autoView(500);
+          if (appState.compB) appState.compB.autoView(500);
+        }
+      });
+
+      dom.btnFocusPair.addEventListener('click', () => setFocusMode('k114'));
+      dom.btnFocusZinc.addEventListener('click', () => setFocusMode('zinc'));
+
+      window.addEventListener('keydown', (e) => {
+        if (['INPUT', 'SELECT'].includes(e.target.tagName)) return;
+        if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+        else if (e.code === 'ArrowRight') dom.btnNextFrame.click();
+        else if (e.code === 'ArrowLeft') dom.btnPrevFrame.click();
+        else if (e.key === 'r' || e.key === 'R') dom.btnResetView.click();
+      });
+    }
+
+    window.addEventListener('load', () => {
+      registerCustomColorSchemes();
+      installArrowPatch();
+
+      const stageConfig = {
+        backgroundColor: '#ffffff',
+        cameraType: 'perspective',
+        ambientColor: 0xffffff,
+        ambientIntensity: 0.60,
+        lightColor: 0xffffff,
+        lightIntensity: 0.90,
+        clipNear: 0, clipFar: 100, fogNear: 100, fogFar: 100,
+        sampleLevel: 0,
+        impostor: false
+      };
+
+      appState.stageA = new NGL.Stage('viewport-a', stageConfig);
+      appState.stageB = new NGL.Stage('viewport-b', stageConfig);
+
+      initCameraSync();
+
+      window.addEventListener('resize', () => {
+        appState.stageA.handleResize();
+        appState.stageB.handleResize();
+      });
+
+      initEvents();
+      scanFolderFiles();
+    });
+  </script>
+</body>
+</html>
