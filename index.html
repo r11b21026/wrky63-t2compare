@@ -44,10 +44,12 @@
             <span class="text-slate-600">DG82:</span>
             <span id="hud-b-dist-val" class="text-emerald-700">-- Å</span>
           </div>
+          <!-- [已註解 DNA 81 HUD B]
           <div class="flex items-center justify-between gap-2 border-t border-slate-200 pt-1">
             <span id="hud-b-base81-label" class="text-sky-700">Base81:</span>
             <span id="hud-b-dist81-val" class="text-sky-700">-- Å</span>
           </div>
+          -->
           <div class="flex items-center justify-between gap-2 border-t border-slate-200 pt-1">
             <span id="hud-b-cloud-rep" class="text-indigo-700">Rep1 鎖定/擴散:</span>
             <span id="hud-b-cloud-stat" class="text-indigo-700">--% / --Å</span>
@@ -122,8 +124,8 @@
         <span id="interpolate-status" class="font-bold text-emerald-700">ON</span>
       </button>
 
-      <!-- 特寫 K114 - B81/82 -->
-      <button id="btn-focus-pair" title="特寫 K114 與 Base 81 / DG82 氫鍵介面" class="bg-white/95 backdrop-blur-md border border-emerald-400 hover:bg-emerald-50 text-emerald-800 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0">
+      <!-- 特寫 K114 - DG82 (已移除 B81 提示) -->
+      <button id="btn-focus-pair" title="特寫 K114 與 DG82 氫鍵介面" class="bg-white/95 backdrop-blur-md border border-emerald-400 hover:bg-emerald-50 text-emerald-800 px-2 py-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center space-x-1 sm:space-x-1.5 transition shadow-md shrink-0">
         <i data-lucide="sparkles" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 shrink-0"></i>
         <span id="focus-k114-text">特寫 K114</span>
       </button>
@@ -148,7 +150,7 @@
       <span id="badge-title-a" class="truncate text-slate-800">主結構</span>
     </div>
 
-    <!-- K114 - DNA 雙重距離與點雲空間統計 HUD 面板 -->
+    <!-- K114 - DNA 距離與點雲空間統計 HUD 面板 -->
     <div id="hud-panel" class="bg-white/95 backdrop-blur-md border border-slate-300 rounded-xl sm:rounded-2xl p-2 sm:p-2.5 shadow-lg flex flex-col space-y-1.5 w-full transition-all duration-300">
       <!-- 指標 1：K114(NZ) - DG82(O6) -->
       <div class="flex flex-col space-y-1">
@@ -173,9 +175,9 @@
         </div>
       </div>
 
+      <!-- [已註解 DNA 81 HUD A]
       <div class="border-t border-slate-200"></div>
 
-      <!-- 指標 2：K114(NZ) - Base 81 Major-Groove Edge 
       <div class="flex flex-col space-y-1">
         <div class="flex flex-wrap items-center justify-between gap-1">
           <span class="text-[10px] sm:text-[11px] font-bold text-sky-800 flex items-center gap-1">
@@ -196,7 +198,8 @@
           <div id="hud-dist81-bar" class="h-full bg-sky-500 transition-all duration-150" style="width: 35%;"></div>
           <div class="absolute top-0 bottom-0 left-[50%] w-0.5 bg-amber-500 z-10" title="3.5 Å 參考線"></div>
         </div>
-      </div>-->
+      </div>
+      -->
 
       <div class="border-t border-slate-200"></div>
 
@@ -352,17 +355,19 @@
     const STANDARD_ANCHOR_W = 108;
     const STANDARD_TARGET_K = 114;
     const STANDARD_TARGET_DG = 82;
-    const STANDARD_TARGET_B81 = 81;
+    // const STANDARD_TARGET_B81 = 81; // [已註解 DNA 81]
 
     const WINDOW_START_NS = 50.0;
     const WINDOW_SPAN_NS = 50.0;
 
+    /* [已註解 DNA 81 大溝邊緣原子表]
     const MAJOR_GROOVE_ATOMS = {
       'DA': ['N7', 'N6'], 'A': ['N7', 'N6'],
       'DG': ['N7', 'O6'], 'G': ['N7', 'O6'],
       'DT': ['O4', 'C7', 'C5M'], 'T': ['O4', 'C7', 'C5M'],
       'DC': ['N4', 'C5'], 'C': ['N4', 'C5']
     };
+    */
 
     const appState = {
       stageA: null, stageB: null,
@@ -387,15 +392,15 @@
       deltaOffsetA: 0,
       actualKResnoInPdbA: null,
       actualDGResnoInPdbA: null,
-      actualB81ResnoInPdbA: null,
-      b81ResnameA: 'B81',
+      // actualB81ResnoInPdbA: null, // [已註解 DNA 81]
+      // b81ResnameA: 'B81', // [已註解 DNA 81]
       actualZnLigandResnosA: [],
       dynamicPairsA: [],
-      dynamicPair81A: [],
+      // dynamicPair81A: [], // [已註解 DNA 81]
       znBondPairsA: [],
       znMetricsA: null,
       currentDistance: 2.8,
-      currentDistance81A: null,
+      // currentDistance81A: null, // [已註解 DNA 81]
       nzCloudDataA: null,
       activeRepIdxA: 0,
       nzCloudShapeCompA: null,
@@ -404,15 +409,15 @@
       deltaOffsetB: 0,
       actualKResnoInPdbB: null,
       actualDGResnoInPdbB: null,
-      actualB81ResnoInPdbB: null,
-      b81ResnameB: 'B81',
+      // actualB81ResnoInPdbB: null, // [已註解 DNA 81]
+      // b81ResnameB: 'B81', // [已註解 DNA 81]
       actualZnLigandResnosB: [],
       dynamicPairsB: [],
-      dynamicPair81B: [],
+      // dynamicPair81B: [], // [已註解 DNA 81]
       znBondPairsB: [],
       znMetricsB: null,
       currentDistanceB: 2.8,
-      currentDistance81B: null,
+      // currentDistance81B: null, // [已註解 DNA 81]
       nzCloudDataB: null,
       activeRepIdxB: 0,
       nzCloudShapeCompB: null,
@@ -426,7 +431,7 @@
       zincRepA: null, zincRepB: null,
       licoriceRepA: null, licoriceRepB: null,
       distRepA: null, distRepB: null,
-      distRep81A: null, distRep81B: null,
+      // distRep81A: null, distRep81B: null, // [已註解 DNA 81]
       znDistRepA: null, znDistRepB: null,
       labelShapeCompA: null, labelShapeCompB: null
     };
@@ -440,8 +445,8 @@
       badgeTitleB: document.getElementById('badge-title-b'),
       hudBBadge: document.getElementById('hud-b-badge'),
       hudBDistVal: document.getElementById('hud-b-dist-val'),
-      hudBBase81Label: document.getElementById('hud-b-base81-label'),
-      hudBDist81Val: document.getElementById('hud-b-dist81-val'),
+      // hudBBase81Label: document.getElementById('hud-b-base81-label'), // [已註解 DNA 81]
+      // hudBDist81Val: document.getElementById('hud-b-dist81-val'), // [已註解 DNA 81]
       hudBCloudRep: document.getElementById('hud-b-cloud-rep'),
       hudBCloudStat: document.getElementById('hud-b-cloud-stat'),
       hudBTauVal: document.getElementById('hud-b-tau-val'),
@@ -488,12 +493,12 @@
       hudDistBar: document.getElementById('hud-dist-bar'),
       hudStateBadge: document.getElementById('hud-state-badge'),
       statusIndicatorDot: document.getElementById('status-indicator-dot'),
-      statusDot81: document.getElementById('status-dot-81'),
-      hudBase81Title: document.getElementById('hud-base81-title'),
-      hudState81Badge: document.getElementById('hud-state81-badge'),
-      hudBase81AtomHint: document.getElementById('hud-base81-atom-hint'),
-      hudDist81Val: document.getElementById('hud-distance81-val'),
-      hudDist81Bar: document.getElementById('hud-dist81-bar'),
+      // statusDot81: document.getElementById('status-dot-81'), // [已註解 DNA 81]
+      // hudBase81Title: document.getElementById('hud-base81-title'), // [已註解 DNA 81]
+      // hudState81Badge: document.getElementById('hud-state81-badge'), // [已註解 DNA 81]
+      // hudBase81AtomHint: document.getElementById('hud-base81-atom-hint'), // [已註解 DNA 81]
+      // hudDist81Val: document.getElementById('hud-distance81-val'), // [已註解 DNA 81]
+      // hudDist81Bar: document.getElementById('hud-dist81-bar'), // [已註解 DNA 81]
 
       hudCloudTitle: document.getElementById('hud-cloud-title'),
       hudCloudFrames: document.getElementById('hud-cloud-frames'),
@@ -632,12 +637,13 @@
     }
 
     function findDnaTargetResidues(dnaList) {
-      let res82 = null, res81 = null, name81 = 'B81';
+      let res82 = null; // , res81 = null, name81 = 'B81'; // [已註解 DNA 81]
       const found82 = dnaList.find(d => d.resno === STANDARD_TARGET_DG);
       if (found82) res82 = found82.resno;
       else if (dnaList.length > 0) res82 = dnaList[0].resno;
       else res82 = STANDARD_TARGET_DG;
 
+      /* [已註解 DNA 81 目標尋找]
       const found81 = dnaList.find(d => d.resno === STANDARD_TARGET_B81) || dnaList.find(d => d.resno === (res82 - 1));
       if (found81) {
         res81 = found81.resno;
@@ -646,7 +652,8 @@
         res81 = STANDARD_TARGET_B81;
         name81 = `B${STANDARD_TARGET_B81}`;
       }
-      return { res82, res81, name81 };
+      */
+      return { res82 /*, res81, name81 */ };
     }
 
     function locateZincAtom(structure) {
@@ -760,8 +767,8 @@
         actualKResno,
         znLigands,
         actualDGResno: targets.res82,
-        actualB81Resno: targets.res81,
-        b81Resname: targets.name81,
+        // actualB81Resno: targets.res81, // [已註解 DNA 81]
+        // b81Resname: targets.name81, // [已註解 DNA 81]
         rungs
       };
     }
@@ -772,9 +779,9 @@
       appState.actualKResnoInPdbA = info.actualKResno;
       appState.actualZnLigandResnosA = info.znLigands;
       appState.actualDGResnoInPdbA = info.actualDGResno;
-      appState.actualB81ResnoInPdbA = info.actualB81Resno;
-      appState.b81ResnameA = info.b81Resname;
-      dom.hudBase81Title.textContent = `K114 - ${info.b81Resname}`;
+      // appState.actualB81ResnoInPdbA = info.actualB81Resno; // [已註解 DNA 81]
+      // appState.b81ResnameA = info.b81Resname; // [已註解 DNA 81]
+      // dom.hudBase81Title.textContent = `K114 - ${info.b81Resname}`; // [已註解 DNA 81]
       appState.dnaRungStubsA = info.rungs;
     }
 
@@ -784,9 +791,9 @@
       appState.actualKResnoInPdbB = info.actualKResno;
       appState.actualZnLigandResnosB = info.znLigands;
       appState.actualDGResnoInPdbB = info.actualDGResno;
-      appState.actualB81ResnoInPdbB = info.actualB81Resno;
-      appState.b81ResnameB = info.b81Resname;
-      dom.hudBBase81Label.textContent = `${info.b81Resname}:`;
+      // appState.actualB81ResnoInPdbB = info.actualB81Resno; // [已註解 DNA 81]
+      // appState.b81ResnameB = info.b81Resname; // [已註解 DNA 81]
+      // dom.hudBBase81Label.textContent = `${info.b81Resname}:`; // [已註解 DNA 81]
       appState.dnaRungStubsB = info.rungs;
     }
 
@@ -1121,6 +1128,7 @@
       appState.nzCloudShapeCompB = shapeComp;
     }
 
+    /* [已註解 DNA 81 接觸評估函式]
     function evaluateMajorGrooveContact(nzAtom, baseResidueProxy) {
       if (!nzAtom || !baseResidueProxy) return null;
       const rnClean = (baseResidueProxy.resname || '').trim().toUpperCase().replace(/[35]$/, '');
@@ -1143,6 +1151,7 @@
       if (!closestAtom) return null;
       return { atom: closestAtom, dist: minDist, resname: rnClean };
     }
+    */
 
     function evaluateZincCoordination(structure, znLigandConfigs) {
       if (!structure || !znLigandConfigs || znLigandConfigs.length === 0) return null;
@@ -1287,10 +1296,10 @@
 
       if (structureA && appState.actualKResnoInPdbA) {
         appState.dynamicPairsA = [];
-        appState.dynamicPair81A = [];
+        // appState.dynamicPair81A = []; // [已註解 DNA 81]
         let nzAtom = null, ceAtom = null, hzAtoms = [];
         let targetO6 = null;
-        let base81Contact = null;
+        // let base81Contact = null; // [已註解 DNA 81]
 
         structureA.eachResidue(r => {
           const rn = (r.resname || '').trim().toUpperCase();
@@ -1354,7 +1363,8 @@
           }
         }
 
-        <!-- if (nzAtom && appState.actualB81ResnoInPdbA) {
+        /* [已註解 DNA 81 A 距離計算與 HUD 更新]
+        if (nzAtom && appState.actualB81ResnoInPdbA) {
           structureA.eachResidue(r => {
             if (r.resno === appState.actualB81ResnoInPdbA && !r.isProtein()) {
               base81Contact = evaluateMajorGrooveContact(nzAtom, r);
@@ -1391,7 +1401,8 @@
               dom.hudState81Badge.className = 'text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-slate-100 border border-slate-300 text-slate-600';
             }
           }
-        } -->
+        }
+        */
 
         const znEvalA = evaluateZincCoordination(structureA, appState.actualZnLigandResnosA);
         appState.znBondPairsA = znEvalA ? znEvalA.bondPairs : [];
@@ -1402,10 +1413,10 @@
       const targetStructB = structureB || (appState.compB ? appState.compB.structure : null);
       if (targetStructB && appState.actualKResnoInPdbB) {
         appState.dynamicPairsB = [];
-        appState.dynamicPair81B = [];
+        // appState.dynamicPair81B = []; // [已註解 DNA 81]
         let nzB = null, ceB = null, hzB = [];
         let targetO6B = null;
-        let base81ContactB = null;
+        // let base81ContactB = null; // [已註解 DNA 81]
 
         targetStructB.eachResidue(r => {
           const rn = (r.resname || '').trim().toUpperCase();
@@ -1447,6 +1458,7 @@
           dom.hudBDistVal.className = isBondFormedB ? 'text-emerald-700' : 'text-rose-700';
         }
 
+        /* [已註解 DNA 81 B 距離計算與 HUD 更新]
         if (nzB && appState.actualB81ResnoInPdbB) {
           targetStructB.eachResidue(r => {
             if (r.resno === appState.actualB81ResnoInPdbB && !r.isProtein()) {
@@ -1460,6 +1472,7 @@
             dom.hudBDist81Val.textContent = `${base81ContactB.dist.toFixed(2)} Å`;
           }
         }
+        */
 
         const znEvalB = evaluateZincCoordination(targetStructB, appState.actualZnLigandResnosB);
         appState.znBondPairsB = znEvalB ? znEvalB.bondPairs : [];
@@ -1473,12 +1486,12 @@
     function updateDistanceRepresentations() {
       if (appState.compA) {
         if (appState.distRepA) { appState.compA.removeRepresentation(appState.distRepA); appState.distRepA = null; }
-        if (appState.distRep81A) { appState.compA.removeRepresentation(appState.distRep81A); appState.distRep81A = null; }
+        // if (appState.distRep81A) { appState.compA.removeRepresentation(appState.distRep81A); appState.distRep81A = null; } // [已註解 DNA 81]
         if (appState.znDistRepA) { appState.compA.removeRepresentation(appState.znDistRepA); appState.znDistRepA = null; }
       }
       if (appState.compB) {
         if (appState.distRepB) { appState.compB.removeRepresentation(appState.distRepB); appState.distRepB = null; }
-        if (appState.distRep81B) { appState.compB.removeRepresentation(appState.distRep81B); appState.distRep81B = null; }
+        // if (appState.distRep81B) { appState.compB.removeRepresentation(appState.distRep81B); appState.distRep81B = null; } // [已註解 DNA 81]
         if (appState.znDistRepB) { appState.compB.removeRepresentation(appState.znDistRepB); appState.znDistRepB = null; }
       }
 
@@ -1493,12 +1506,14 @@
               labelUnit: 'angstrom', labelSize: 1.3, labelColor: '#065f46', labelBackground: false
             });
           }
+          /* [已註解 DNA 81 A 距離虛線]
           if (appState.dynamicPair81A.length > 0) {
             appState.distRep81A = appState.compA.addRepresentation('distance', {
               atomPair: appState.dynamicPair81A, color: '#0284c7', radius: 0.04, dashLength: 0.16,
               labelUnit: 'angstrom', labelSize: 1.25, labelColor: '#0369a1', labelBackground: false
             });
           }
+          */
         }
         if (appState.compB) {
           if (appState.dynamicPairsB.length > 0) {
@@ -1508,12 +1523,14 @@
               labelUnit: 'angstrom', labelSize: 1.3, labelColor: '#065f46', labelBackground: false
             });
           }
+          /* [已註解 DNA 81 B 距離虛線]
           if (appState.dynamicPair81B.length > 0) {
             appState.distRep81B = appState.compB.addRepresentation('distance', {
               atomPair: appState.dynamicPair81B, color: '#0284c7', radius: 0.04, dashLength: 0.16,
               labelUnit: 'angstrom', labelSize: 1.25, labelColor: '#0369a1', labelBackground: false
             });
           }
+          */
         }
       } else if (appState.focusTarget === 'zinc') {
         if (appState.compA && appState.znBondPairsA.length > 0) {
@@ -1543,10 +1560,10 @@
       if (appState.focusTarget === 'k114') {
         const kResno = isPanelA ? appState.actualKResnoInPdbA : appState.actualKResnoInPdbB;
         const dgResno = isPanelA ? appState.actualDGResnoInPdbA : appState.actualDGResnoInPdbB;
-        const b81Resno = isPanelA ? appState.actualB81ResnoInPdbA : appState.actualB81ResnoInPdbB;
-        const b81Name = isPanelA ? appState.b81ResnameA : appState.b81ResnameB;
+        // const b81Resno = isPanelA ? appState.actualB81ResnoInPdbA : appState.actualB81ResnoInPdbB; // [已註解 DNA 81]
+        // const b81Name = isPanelA ? appState.b81ResnameA : appState.b81ResnameB; // [已註解 DNA 81]
 
-        let posK = null, posDG82 = null, posB81 = null;
+        let posK = null, posDG82 = null; // , posB81 = null; // [已註解 DNA 81]
         st.eachResidue(r => {
           const rn = (r.resname || '').trim().toUpperCase();
           if (r.resno === kResno && (r.isProtein() || rn === 'LYS')) {
@@ -1555,6 +1572,7 @@
           if (r.resno === dgResno) {
             r.eachAtom(a => { if (a.atomname.trim() === 'O6') posDG82 = [a.x, a.y + 0.85, a.z]; });
           }
+          /* [已註解 DNA 81 標籤座標計算]
           if (r.resno === b81Resno && !r.isProtein()) {
             r.eachAtom(a => {
               const an = a.atomname.trim();
@@ -1563,11 +1581,12 @@
               }
             });
           }
+          */
         });
 
         if (posK) { shape.addText(posK, [0.71, 0.33, 0.04], 1.45, `K${STANDARD_TARGET_K}`); hasLabel = true; }
         if (posDG82) { shape.addText(posDG82, [0.02, 0.47, 0.34], 1.45, `DG${STANDARD_TARGET_DG}`); hasLabel = true; }
-        if (posB81) { shape.addText(posB81, [0.01, 0.41, 0.63], 1.45, b81Name); hasLabel = true; }
+        // if (posB81) { shape.addText(posB81, [0.01, 0.41, 0.63], 1.45, b81Name); hasLabel = true; } // [已註解 DNA 81]
 
       } else if (appState.focusTarget === 'zinc') {
         const ligConfigs = isPanelA ? appState.actualZnLigandResnosA : appState.actualZnLigandResnosB;
@@ -1660,10 +1679,10 @@
     function getFocusSelectionString(isPanelA) {
       if (appState.focusTarget === 'k114') {
         const kRes = isPanelA ? appState.actualKResnoInPdbA : appState.actualKResnoInPdbB;
-        const b81Res = isPanelA ? appState.actualB81ResnoInPdbA : appState.actualB81ResnoInPdbB;
+        // const b81Res = isPanelA ? appState.actualB81ResnoInPdbA : appState.actualB81ResnoInPdbB; // [已註解 DNA 81]
         const dgRes = isPanelA ? appState.actualDGResnoInPdbA : appState.actualDGResnoInPdbB;
         if (!kRes) return null;
-        return `(${kRes} and protein) or ((${b81Res} or ${dgRes}) and not protein)`;
+        return `(${kRes} and protein) or (${dgRes} and not protein)`; // 原: `(${kRes} and protein) or ((${b81Res} or ${dgRes}) and not protein)`
       } else if (appState.focusTarget === 'zinc') {
         const lResnos = (isPanelA ? appState.actualZnLigandResnosA : appState.actualZnLigandResnosB).map(x => x.resno);
         if (lResnos.length === 0) return '_ZN or :ZN or [ZN] or zinc';
@@ -1679,7 +1698,8 @@
         appState.licoriceRepA = null;
       }
       if (appState.focusTarget === 'k114' && appState.actualKResnoInPdbA) {
-        const pairSele = `(${appState.actualKResnoInPdbA} and protein) or ((${appState.actualB81ResnoInPdbA} or ${appState.actualDGResnoInPdbA}) and not protein)`;
+        // 原: const pairSele = `(${appState.actualKResnoInPdbA} and protein) or ((${appState.actualB81ResnoInPdbA} or ${appState.actualDGResnoInPdbA}) and not protein)`;
+        const pairSele = `(${appState.actualKResnoInPdbA} and protein) or (${appState.actualDGResnoInPdbA} and not protein)`;
         appState.licoriceRepA = appState.compA.addRepresentation('licorice', {
           sele: `(${pairSele}) and not hydrogen`,
           colorScheme: 'element',
@@ -1713,7 +1733,8 @@
         appState.licoriceRepB = null;
       }
       if (appState.focusTarget === 'k114' && appState.actualKResnoInPdbB) {
-        const pairSeleB = `(${appState.actualKResnoInPdbB} and protein) or ((${appState.actualB81ResnoInPdbB} or ${appState.actualDGResnoInPdbB}) and not protein)`;
+        // 原: const pairSeleB = `(${appState.actualKResnoInPdbB} and protein) or ((${appState.actualB81ResnoInPdbB} or ${appState.actualDGResnoInPdbB}) and not protein)`;
+        const pairSeleB = `(${appState.actualKResnoInPdbB} and protein) or (${appState.actualDGResnoInPdbB} and not protein)`;
         appState.licoriceRepB = appState.compB.addRepresentation('licorice', {
           sele: `(${pairSeleB}) and not hydrogen`,
           colorScheme: 'element',
@@ -1808,7 +1829,7 @@
       if (!appState.compA) return;
       appState.compA.removeAllRepresentations();
       appState.distRepA = null;
-      appState.distRep81A = null;
+      // appState.distRep81A = null; // [已註解 DNA 81]
       appState.znDistRepA = null;
       appState.zincRepA = null;
       appState.licoriceRepA = null;
@@ -1842,7 +1863,7 @@
       if (!appState.compB) return;
       appState.compB.removeAllRepresentations();
       appState.distRepB = null;
-      appState.distRep81B = null;
+      // appState.distRep81B = null; // [已註解 DNA 81]
       appState.znDistRepB = null;
       appState.zincRepB = null;
       appState.licoriceRepB = null;
