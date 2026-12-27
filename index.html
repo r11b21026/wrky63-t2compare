@@ -175,7 +175,7 @@
 
       <div class="border-t border-slate-200"></div>
 
-      <!-- 指標 2：K114(NZ) - Base 81 Major-Groove Edge -->
+      <!-- 指標 2：K114(NZ) - Base 81 Major-Groove Edge 
       <div class="flex flex-col space-y-1">
         <div class="flex flex-wrap items-center justify-between gap-1">
           <span class="text-[10px] sm:text-[11px] font-bold text-sky-800 flex items-center gap-1">
@@ -196,7 +196,7 @@
           <div id="hud-dist81-bar" class="h-full bg-sky-500 transition-all duration-150" style="width: 35%;"></div>
           <div class="absolute top-0 bottom-0 left-[50%] w-0.5 bg-amber-500 z-10" title="3.5 Å 參考線"></div>
         </div>
-      </div>
+      </div>-->
 
       <div class="border-t border-slate-200"></div>
 
@@ -1354,7 +1354,7 @@
           }
         }
 
-        if (nzAtom && appState.actualB81ResnoInPdbA) {
+        <!-- if (nzAtom && appState.actualB81ResnoInPdbA) {
           structureA.eachResidue(r => {
             if (r.resno === appState.actualB81ResnoInPdbA && !r.isProtein()) {
               base81Contact = evaluateMajorGrooveContact(nzAtom, r);
@@ -1391,7 +1391,7 @@
               dom.hudState81Badge.className = 'text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded font-bold bg-slate-100 border border-slate-300 text-slate-600';
             }
           }
-        }
+        } -->
 
         const znEvalA = evaluateZincCoordination(structureA, appState.actualZnLigandResnosA);
         appState.znBondPairsA = znEvalA ? znEvalA.bondPairs : [];
